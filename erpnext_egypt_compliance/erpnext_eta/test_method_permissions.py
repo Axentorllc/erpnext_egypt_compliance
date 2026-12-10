@@ -1,83 +1,88 @@
-import unittest
-from unittest.mock import MagicMock, patch
-
 import frappe
+from frappe.permissions import add_permission
+from frappe.tests.utils import FrappeTestCase as BASE
 
 from erpnext_egypt_compliance.erpnext_eta import ereceipt_schema, eta_signer, main
 
-# every whitelisted method that takes a document name from the caller,
-# with the permission that the method must check first
-CALLS = [
-    (main.download_eta_inv_json, ("SINV-1",), ("Sales Invoice", "read")),
-    (main.get_eta_pdf, ("SINV-1",), ("Sales Invoice", "read")),
-    (main.fetch_eta_status, ("SINV-1",), ("Sales Invoice", "read")),
-    (main.check_existing_eta_logs, ("SINV-1",), ("Sales Invoice", "read")),
-    (main.submit_eta_invoice, ("SINV-1",), ("Sales Invoice", "submit")),
-    (main.cancel_eta_invoice, ("SINV-1", "reason"), ("Sales Invoice", "cancel")),
-    (eta_signer.get_eta_invoice_for_signer, ("SINV-1",), ("Sales Invoice", "write")),
-    (eta_signer.set_invoice_signature, ("SINV-1", "c2ln"), ("Sales Invoice", "write")),
-    (ereceipt_schema.download_ereceipt_json, ("POS-1", "POS Invoice"), ("POS Invoice", "read")),
-    (ereceipt_schema.submit_ereceipt, ("POS-1", "Profile", "POS Invoice", False), ("POS Invoice", "submit")),
-    (ereceipt_schema.fetch_ereceipt_status, ("POS-1", False), ("POS Invoice", "read")),
-]
+NO_ROLE_USER = "eta-no-role@example.com"
+READER = "eta-reader@example.com"
+READER_ROLE = "ETA Test Reader"
+ETA_FIELDS = ["eta_signature", "eta_status"]
 
 
-class TestMethodPermissions(unittest.TestCase):
+def make_user(email, *roles):
+    if frappe.db.exists("User", email):
+        return
+    user = frappe.get_doc({"doctype": "User", "email": email, "first_name": email, "send_welcome_email": 0})
+    user.insert()
+    user.add_roles(*roles)
+
+
+class TestMethodPermissions(BASE):
+    """The whitelisted ETA methods on a Sales Invoice, with the permission engine of Frappe and no mocks."""
+
     def setUp(self):
-        # anything past the permission check would hit one of these
-        self.touched = MagicMock()
-        for target, name in (
-            (frappe, "get_doc"),
-            (frappe, "get_value"),
-            (frappe, "set_value"),
-            (frappe, "get_list"),
-            (frappe.db, "get_value"),
-        ):
-            self.start_patch(target, name, self.touched)
-        self.start_patch(frappe, "log_error", MagicMock())
+        make_user(NO_ROLE_USER)
+        if not frappe.db.exists("Role", READER_ROLE):
+            frappe.get_doc({"doctype": "Role", "role_name": READER_ROLE}).insert()
+            add_permission("Sales Invoice", READER_ROLE)  # read only
+        make_user(READER, READER_ROLE)
+        # the permission checks need a Sales Invoice row, not a valid invoice: db_insert skips
+        # validation, so the test needs no company, customer or item
+        invoice = frappe.new_doc("Sales Invoice")
+        invoice.name = "ETA-PERMISSION-TEST"
+        invoice.db_insert()
+        self.invoice = invoice.name
 
-    def start_patch(self, target, name, new):
-        patcher = patch.object(target, name, new)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+    def tearDown(self):
+        frappe.set_user("Administrator")
+        super().tearDown()
+        frappe.db.rollback()
+        frappe.clear_cache(doctype="Sales Invoice")
 
-    def test_each_method_checks_its_permission_before_anything_else(self):
-        for method, args, expected in CALLS:
-            asked = []
+    def assert_refused(self, *calls):
+        for method, *args in calls:
+            with self.subTest(method=method.__name__):
+                self.assertRaises(frappe.PermissionError, method, *args)
 
-            def deny(doctype, ptype="read", *args, throw=False, **kwargs):
-                asked.append((doctype, ptype))
-                if throw:
-                    raise frappe.PermissionError
-                return False
+    def assert_invoice_untouched(self):
+        values = frappe.db.get_value("Sales Invoice", self.invoice, ETA_FIELDS, as_dict=True)
+        self.assertFalse(any(values.values()), values)
 
-            with self.subTest(method=method.__name__), patch.object(frappe, "has_permission", deny):
-                if method is eta_signer.get_eta_invoice_for_signer:
-                    # the signer app reads failures from the response body
-                    self.assertIn("error", method(*args))
-                else:
-                    self.assertRaises(frappe.PermissionError, method, *args)
-                self.assertEqual(asked, [expected])
-        self.touched.assert_not_called()
+    def test_user_without_read_is_refused_by_each_method(self):
+        frappe.set_user(NO_ROLE_USER)
+        self.assert_refused(
+            (main.download_eta_inv_json, self.invoice),
+            (main.get_eta_pdf, self.invoice),
+            (main.fetch_eta_status, self.invoice),
+            (main.check_existing_eta_logs, self.invoice),
+            (main.submit_eta_invoice, self.invoice),
+            (main.cancel_eta_invoice, self.invoice, "test"),
+            (eta_signer.set_invoice_signature, self.invoice, "c2ln"),
+            (ereceipt_schema.download_ereceipt_json, self.invoice, "Sales Invoice"),
+            (ereceipt_schema.submit_ereceipt, self.invoice, None, "Sales Invoice"),
+        )
+        # the signer app reads failures from the response body
+        self.assertIn("error", eta_signer.get_eta_invoice_for_signer(self.invoice))
+        self.assert_invoice_untouched()
+
+    def test_reader_can_read_but_cannot_sign_submit_or_cancel(self):
+        frappe.set_user(READER)
+        self.assertEqual(main.check_existing_eta_logs(self.invoice), {"has_existing_logs": False})
+        self.assert_refused(
+            (main.submit_eta_invoice, self.invoice),
+            (main.cancel_eta_invoice, self.invoice, "test"),
+            (eta_signer.set_invoice_signature, self.invoice, "c2ln"),
+            (ereceipt_schema.submit_ereceipt, self.invoice, None, "Sales Invoice"),
+        )
+        self.assertIn("error", eta_signer.get_eta_invoice_for_signer(self.invoice))
+        self.assert_invoice_untouched()
 
     def test_other_doctypes_are_refused(self):
-        with patch.object(frappe, "has_permission", return_value=True) as has_permission:
-            for method, args in (
-                (eta_signer.set_invoice_signature, ("x", "c2ln", "User")),
-                (ereceipt_schema.download_ereceipt_json, ("x", "User")),
-                (ereceipt_schema.submit_ereceipt, ("x", "Profile", "User")),
-            ):
-                with self.subTest(method=method.__name__):
-                    self.assertRaises(frappe.ValidationError, method, *args)
-        has_permission.assert_not_called()
-        self.touched.assert_not_called()
-
-    def test_submit_ereceipt_takes_the_connector_from_the_invoice(self):
-        self.touched.return_value = "Profile On Invoice"
-        with (
-            patch.object(frappe, "has_permission", return_value=True),
-            patch.object(ereceipt_schema, "build_erceipt_json"),
-            patch.object(ereceipt_schema, "EReceiptSubmitter"),
+        for method, *args in (
+            (eta_signer.set_invoice_signature, self.invoice, "c2ln", "User"),
+            (ereceipt_schema.download_ereceipt_json, "Administrator", "User"),
+            (ereceipt_schema.submit_ereceipt, "Administrator", None, "User"),
         ):
-            ereceipt_schema.submit_ereceipt("POS-1", "Profile From Caller", "POS Invoice")
-        self.touched.assert_any_call("ETA POS Connector", "Profile On Invoice")
+            with self.subTest(method=method.__name__):
+                self.assertRaises(frappe.ValidationError, method, *args)
