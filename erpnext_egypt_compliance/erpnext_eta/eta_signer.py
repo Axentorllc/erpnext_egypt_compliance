@@ -43,8 +43,9 @@ def get_invoice_names_to_sign(company):
 
 @frappe.whitelist()
 def get_eta_invoice_for_signer(docname):
-    check_signer_permission(docname)
     try:
+        # inside the try: the signer app expects {"error": ...} for a failure, not a 403
+        check_signer_permission(docname)
         frappe.set_value("Sales Invoice", docname, "eta_signature_date", datetime.today())
         frappe.set_value("Sales Invoice", docname, "eta_signature_time", datetime.now())
         frappe.db.commit()
