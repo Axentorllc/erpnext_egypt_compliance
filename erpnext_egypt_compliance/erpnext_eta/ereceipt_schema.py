@@ -400,9 +400,15 @@ def build_erceipt_json(docname: str, doctype: str):
     
     return receipts_response
 
+def check_ereceipt_permission(doctype, docname, ptype):
+    if doctype not in ("POS Invoice", "Sales Invoice"):
+        frappe.throw(_("e-Receipt is only for POS Invoice and Sales Invoice"))
+    frappe.has_permission(doctype, ptype, doc=docname, throw=True)
+
+
 @frappe.whitelist()
 def download_ereceipt_json(docname, doctype):
-    frappe.has_permission(doctype, "read", doc=docname, throw=True)
+    check_ereceipt_permission(doctype, docname, "read")
     try:
         file_content = build_erceipt_json(docname, doctype)
         ereceipt_as_json = file_content.model_dump_json()
@@ -423,9 +429,11 @@ def download_eta_ereceipt_json(docname, file_content):
 @frappe.whitelist()
 def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
     """Submit the POS E-Receipt to the API."""
-    frappe.has_permission(doctype, "submit", doc=docname, throw=True)
+    check_ereceipt_permission(doctype, docname, "submit")
     try:
         ereceipt = build_erceipt_json(docname, doctype)
+        # the connector comes from the invoice, not from the caller
+        pos_profile = frappe.db.get_value(doctype, docname, "pos_profile")
         connector = frappe.get_doc("ETA POS Connector", pos_profile)
         if connector:
             eta_submitter = EReceiptSubmitter(connector)
