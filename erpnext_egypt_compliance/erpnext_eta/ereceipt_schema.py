@@ -337,7 +337,6 @@ class ItemWiseTaxDetails(BaseModel):
     data : Dict[str, List[float]]
 
 
-@frappe.whitelist()
 def build_erceipt_json(docname: str, doctype: str):
     """Entry point for creating the POS E-Receipt json."""
 
@@ -403,6 +402,7 @@ def build_erceipt_json(docname: str, doctype: str):
 
 @frappe.whitelist()
 def download_ereceipt_json(docname, doctype):
+    frappe.has_permission(doctype, "read", doc=docname, throw=True)
     try:
         file_content = build_erceipt_json(docname, doctype)
         ereceipt_as_json = file_content.model_dump_json()
@@ -423,6 +423,7 @@ def download_eta_ereceipt_json(docname, file_content):
 @frappe.whitelist()
 def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
     """Submit the POS E-Receipt to the API."""
+    frappe.has_permission(doctype, "submit", doc=docname, throw=True)
     try:
         ereceipt = build_erceipt_json(docname, doctype)
         connector = frappe.get_doc("ETA POS Connector", pos_profile)
@@ -438,6 +439,7 @@ def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
         
 @frappe.whitelist()      
 def fetch_ereceipt_status(docname, raise_throw=True):
+    frappe.has_permission("POS Invoice", "read", doc=docname, throw=True)
     try:
         pos_profile = frappe.db.get_value("POS Invoice", docname, "pos_profile")
         connector = frappe.get_doc("ETA POS Connector", pos_profile)
