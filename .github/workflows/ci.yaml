@@ -77,10 +77,12 @@ jobs:
             ${{ runner.os }}-yarn-
 
       - name: Install MariaDB Client
-        run: sudo apt-get install mariadb-client
+        run: sudo apt-get update && sudo apt-get install -y mariadb-client
 
       - name: Setup
         run: |
+          # the service container has no TLS; the MariaDB client requires it by default
+          printf '[client-mariadb]\nskip-ssl\n' > ~/.my.cnf
           pip install frappe-bench
           bench init --frappe-branch version-16 --skip-redis-config-generation --skip-assets --python "$(which python)" ~/frappe-bench
           mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL character_set_server = 'utf8mb4'"
@@ -94,15 +96,16 @@ jobs:
           bench get-app erpnext_egypt_compliance $GITHUB_WORKSPACE
           bench setup requirements --dev
           bench new-site --db-root-password root --admin-password admin test_site
+          bench --site test_site install-app erpnext
           bench --site test_site install-app erpnext_egypt_compliance
           bench build
         env:
           CI: 'Yes'
 
-      # - name: Run Tests
-      #   working-directory: /home/runner/frappe-bench
-      #   run: |
-      #     bench --site test_site set-config allow_tests true
-      #     bench --site test_site run-tests --app erpnext_egypt_compliance
-      #   env:
-      #     TYPE: server
+      - name: Run Tests
+        working-directory: /home/runner/frappe-bench
+        run: |
+          bench --site test_site set-config allow_tests true
+          bench --site test_site run-tests --app erpnext_egypt_compliance --module erpnext_egypt_compliance.erpnext_eta.test_method_permissions
+        env:
+          TYPE: server
