@@ -11,6 +11,16 @@ from erpnext_egypt_compliance.erpnext_eta.utils import (
 # from erpnext_eta.erpnext_eta.utils import get_eta_invoice
 from erpnext_egypt_compliance.erpnext_eta.einvoice_schema import get_invoice_asjson
 import base64
+from frappe import _
+
+
+def check_signer_permission(docname):
+    if not frappe.has_permission("Sales Invoice", "write", doc=docname):
+        frappe.throw(
+            _("This account needs write permission on Sales Invoice {0} to sign it").format(docname),
+            frappe.PermissionError,
+        )
+
 
 @frappe.whitelist()
 def get_invoice_names_to_sign(company):
@@ -34,6 +44,8 @@ def get_invoice_names_to_sign(company):
 @frappe.whitelist()
 def get_eta_invoice_for_signer(docname):
     try:
+        # inside the try: the signer app expects {"error": ...} for a failure, not a 403
+        check_signer_permission(docname)
         frappe.set_value("Sales Invoice", docname, "eta_signature_date", datetime.today())
         frappe.set_value("Sales Invoice", docname, "eta_signature_time", datetime.now())
         frappe.db.commit()
@@ -53,8 +65,12 @@ def get_eta_invoice_for_signer(docname):
 
 @frappe.whitelist()
 def set_invoice_signature(docname, signature, doctype="Sales Invoice"):
+    # `doctype` is kept for older signer builds; only Sales Invoice carries a signature
+    if doctype != "Sales Invoice":
+        frappe.throw(_("Only Sales Invoice can be signed"))
+    check_signer_permission(docname)
     is_valid_base64(signature)
-    frappe.set_value(doctype, docname, "eta_signature", signature)
+    frappe.set_value("Sales Invoice", docname, "eta_signature", signature)
     
     company = frappe.get_value("Sales Invoice", docname, "company")
     connector = get_company_eta_connector(company)

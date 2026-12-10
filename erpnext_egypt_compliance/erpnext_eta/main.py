@@ -17,6 +17,7 @@ from frappe.utils import nowdate
 
 @frappe.whitelist()
 def download_eta_inv_json(docname):
+    frappe.has_permission("Sales Invoice", "read", doc=docname, throw=True)
     try:
         file_content = get_invoice_asjson(docname)
 
@@ -26,6 +27,7 @@ def download_eta_inv_json(docname):
 
 @frappe.whitelist()
 def get_eta_pdf(docname):
+    frappe.has_permission("Sales Invoice", "read", doc=docname, throw=True)
     try:
         sinv_doc_company = frappe.get_value("Sales Invoice", docname, "company")
         if not sinv_doc_company:
@@ -44,7 +46,7 @@ def get_eta_pdf(docname):
 
 @frappe.whitelist()
 def fetch_eta_status(docname):
-    
+    frappe.has_permission("Sales Invoice", "read", doc=docname, throw=True)
     company = frappe.get_value("Sales Invoice", docname, "company")
     connector = get_company_eta_connector(company)
     return update_eta_docstatus(connector, docname)
@@ -116,6 +118,7 @@ def autosubmit_eta_live_submission(docname, connector):
 
 @frappe.whitelist()
 def submit_eta_invoice(docname, submission_reason=None):
+    frappe.has_permission("Sales Invoice", "submit", doc=docname, throw=True)
     try:
        
         submitted_by = frappe.session.user
@@ -131,6 +134,7 @@ def submit_eta_invoice(docname, submission_reason=None):
 @frappe.whitelist()
 def check_existing_eta_logs(docname):
     """Check if there are existing ETA logs for this invoice"""
+    frappe.has_permission("Sales Invoice", "read", doc=docname, throw=True)
     try:
         existing_logs = frappe.get_all(
             "ETA Log Documents",
@@ -152,6 +156,7 @@ def check_existing_eta_logs(docname):
 
 @frappe.whitelist()
 def cancel_eta_invoice(docname, reason):
+    frappe.has_permission("Sales Invoice", "cancel", doc=docname, throw=True)
     try:
         doc = frappe.get_doc("Sales Invoice", docname)
         connector = get_company_eta_connector(doc.company)
