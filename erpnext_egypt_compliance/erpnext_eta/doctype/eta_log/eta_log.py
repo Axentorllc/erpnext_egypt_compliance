@@ -47,19 +47,19 @@ class ETALog(Document):
         self.save()
 
     def process_documents(self, eta_response):
-        internal_id_key = "internalId" if self.from_doctype == "Sales Invoice" else "receiptNumber"
         child_rows = frappe._dict({row.reference_document: row for row in self.get("documents", default=[])})
 
+        # e-invoices answer with internalId, e-receipts with receiptNumber (even from a Sales Invoice)
         for doc in eta_response.get("acceptedDocuments", []):
-            if doc.get(internal_id_key):
-                docname = doc.get(internal_id_key)
+            docname = doc.get("internalId") or doc.get("receiptNumber")
+            if docname:
                 self.update_eta_fields(doc, docname, eta_response, eta_response.get("submissionId"), "Submitted")
                 fields = {"uuid": doc.get("uuid"), "long_id": doc.get("longId"), "accepted": True}
                 child_rows.get(docname, {}).update(fields)
 
         for doc in eta_response.get("rejectedDocuments", []):
-            if doc.get(internal_id_key):
-                docname = doc.get(internal_id_key)
+            docname = doc.get("internalId") or doc.get("receiptNumber")
+            if docname:
                 self.update_eta_fields(doc, docname, eta_response, eta_response.get("submissionId"))
                 fields = {
                     "uuid": doc.get("uuid"),

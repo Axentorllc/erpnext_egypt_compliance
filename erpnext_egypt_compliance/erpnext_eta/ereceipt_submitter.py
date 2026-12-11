@@ -148,52 +148,8 @@ class EReceiptSubmitter:
             documents=documents,
             submission_summary=f"Total no of receipts: {len(ereceipts.get('receipts'))}"
         )
-
-        if eta_response.get("acceptedDocuments") or eta_response.get("rejectedDocuments"):
-            self._handle_success_response(eta_response, ereceipts, initial_eta_log, doctype)
-
-        if eta_response.get("error"):
-            self._handle_error_response(eta_response, initial_eta_log)
-
-        return eta_response
-
-    def _handle_success_response(self, eta_response, ereceipts, eta_log, doctype):
-        """
-        Handle the successful response from the ETA portal.
-
-        Args:
-            eta_response (dict): The response from the ETA portal.
-            ereceipts (dict): The submitted e-receipts.
-            eta_log (Document): The ETA Log document.
-        """
-        summary_message = (
-            f"Total no of receipts: {len(ereceipts.get('receipts'))}\n"
-            f"Total no of accepted: {len(eta_response.get('acceptedDocuments', []))}\n"
-            f"Total no of rejected: {len(eta_response.get('rejectedDocuments', []))}\n"
-        ).strip()
-        submission_status = (
-            "Partially Succeeded" if (len(eta_response.get('acceptedDocuments', [])) < len(ereceipts.get('receipts', [])))
-            else "Completed"
-        )
-        eta_log.status_code = eta_response.get("status_code", None)
-        eta_log.submission_id = eta_response.get("submissionId")
-        eta_log.submission_summary = summary_message
-        eta_log.submission_status = submission_status
-        eta_log.save()
-        eta_log.process_documents(eta_response, doctype, eta_log)
-
-    def _handle_error_response(self, eta_response, initial_eta_log):
-        """
-        Handle the error response from the ETA portal.
-
-        Args:
-            eta_response (dict): The response from the ETA portal.
-            initial_eta_log (Document): The initial log document.
-        """
-        initial_eta_log.status_code = eta_response.get("status_code", None)
-        initial_eta_log.eta_response = str(eta_response.get("error"))
-        initial_eta_log.submission_status = "Failed"
-        initial_eta_log.save()
+        # Same handling as e-invoices: update documents, then save the log
+        return initial_eta_log._process_response(eta_response)
 
     def _handle_exception(self, exception):
         """
