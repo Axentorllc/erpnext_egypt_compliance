@@ -65,6 +65,11 @@ scheduler_events = {
     ],
 }
 
+# Testing
+# -------
+# a CI site skips the setup wizard: complete it first, as ERPNext and HRMS do, so test records can be made
+before_tests = "erpnext_egypt_compliance.erpnext_eta.before_tests.before_tests"
+
 
 # Authentication and authorization
 # --------------------------------
