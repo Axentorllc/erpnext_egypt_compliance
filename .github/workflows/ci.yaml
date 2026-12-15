@@ -107,5 +107,6 @@ jobs:
         run: |
           bench --site test_site set-config allow_tests true
           bench --site test_site run-tests --app erpnext_egypt_compliance --module erpnext_egypt_compliance.erpnext_eta.test_method_permissions
+          bench --site test_site run-tests --app erpnext_egypt_compliance --module erpnext_egypt_compliance.erpnext_eta.test_ereceipt_response
         env:
           TYPE: server
