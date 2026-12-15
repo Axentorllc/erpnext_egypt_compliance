@@ -124,6 +124,7 @@ def create_eta_log(
 	submitted_by: str = None,
 	submission_reason: str = None
 ):
+	# the integration writes its own log; callers check the user's rights on the invoice first
 	doc = frappe.get_doc({
 		"doctype": "ETA Log", 
 		"from_doctype": from_doctype,
@@ -136,7 +137,7 @@ def create_eta_log(
 		"submitted_by": submitted_by,
 		"submission_reason": submission_reason
 
-	}).insert()
+	}).insert(ignore_permissions=True)
 	return doc
 
 def parse_error_details(error_object):

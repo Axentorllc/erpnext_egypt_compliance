@@ -38,13 +38,13 @@ class ETALog(Document):
         self.submission_summary = summary_message
         self.submission_status = submission_status
         self.process_documents(eta_response)
-        self.save()
+        self.save(ignore_permissions=True)
 
     def _handle_error_response(self, eta_response):
         self.status_code = eta_response.get("status_code", None)
         self.eta_response = str(eta_response.get("error"))
         self.submission_status = "Failed"
-        self.save()
+        self.save(ignore_permissions=True)
 
     def process_documents(self, eta_response):
         child_rows = frappe._dict({row.reference_document: row for row in self.get("documents", default=[])})
