@@ -569,7 +569,7 @@ def _get_taxable_items(_item: dict) -> List[SingleTaxableItems]:
                     taxType="T1",
                     subType="V001",
                     amount=amount,
-                    rate=item_tax_detail[0],
+                    rate=rate,
                 )
             )
 
