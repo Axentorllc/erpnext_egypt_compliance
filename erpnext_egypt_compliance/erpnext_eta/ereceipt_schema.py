@@ -429,6 +429,12 @@ def download_eta_ereceipt_json(docname, file_content):
 def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
     """Submit the POS E-Receipt to the API."""
     check_ereceipt_permission(doctype, docname, "submit")
+    # sending again could wipe the accepted result, or replace a Sales Invoice's e-invoice UUID
+    status = frappe.db.get_value(doctype, docname, "eta_status" if doctype == "Sales Invoice" else "custom_eta_status")
+    if status in ("Submitted", "Valid"):
+        if raise_throw:
+            frappe.throw(_("{0} {1} is already at ETA with status {2}").format(_(doctype), docname, status))
+        return
     try:
         ereceipt = build_erceipt_json(docname, doctype)
         # the connector comes from the invoice, not from the caller
