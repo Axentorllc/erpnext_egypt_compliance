@@ -8,7 +8,7 @@ from uuid import uuid4
 import frappe
 import frappe.utils
 import pytz
-from pydantic import BaseModel, Field, conint, validator
+from pydantic import BaseModel, Field, validator
 
 from erpnext_egypt_compliance.erpnext_eta.utils import (
     eta_datetime_issued_format,
@@ -85,7 +85,7 @@ class SingleTaxableItems(BaseModel):
     taxType: str = Field(..., description="Tax type.")
     amount: float = Field(default=0.0)
     subType: str = Field(default="", description="Sub type.")
-    rate: int = conint(ge=0, le=100)
+    rate: float = Field(..., ge=0, le=100)
 
     @validator("taxType")
     def validate_tax_types(cls, value, values):
@@ -430,6 +430,12 @@ def download_eta_ereceipt_json(docname, file_content):
 def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
     """Submit the POS E-Receipt to the API."""
     check_ereceipt_permission(doctype, docname, "submit")
+    # sending again could wipe the accepted result, or replace a Sales Invoice's e-invoice UUID
+    status = frappe.db.get_value(doctype, docname, "eta_status" if doctype == "Sales Invoice" else "custom_eta_status")
+    if status in ("Submitted", "Valid"):
+        if raise_throw:
+            frappe.throw(_("{0} {1} is already at ETA with status {2}").format(_(doctype), docname, status))
+        return
     try:
         ereceipt = build_erceipt_json(docname, doctype)
         # the connector comes from the invoice, not from the caller
@@ -569,7 +575,7 @@ def _get_taxable_items(_item: dict) -> List[SingleTaxableItems]:
                     taxType="T1",
                     subType="V001",
                     amount=amount,
-                    rate=item_tax_detail[0],
+                    rate=rate,
                 )
             )
 

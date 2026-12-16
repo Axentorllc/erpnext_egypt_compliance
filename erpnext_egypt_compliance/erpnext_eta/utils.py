@@ -83,8 +83,22 @@ def get_company_eta_connector(company, throw_if_no_connector=True):
 
 def autofetch_eta_status(company):
 	connector = get_company_eta_connector(company)
-	# get list of submitted invoices:
-	docs = frappe.get_all("Sales Invoice", filters=[["eta_status", "=", "Submitted"]], pluck="name")
+	# e-receipts also fill eta_status/eta_uuid, but /documents/{uuid} only knows e-invoices.
+	# A receipt's ETA Log has a POS profile; an e-invoice's has none.
+	log, row, invoice = frappe.qb.DocType("ETA Log"), frappe.qb.DocType("ETA Log Documents"), frappe.qb.DocType("Sales Invoice")
+	receipts = (
+		frappe.qb.from_(row)
+		.join(log)
+		.on(row.parent == log.name)
+		.select(row.reference_document)
+		.where((row.reference_doctype == "Sales Invoice") & row.reference_document.isnotnull() & (log.pos_profile != ""))
+	)
+	docs = (
+		frappe.qb.from_(invoice)
+		.select(invoice.name)
+		.where((invoice.eta_status == "Submitted") & invoice.name.notin(receipts))
+		.run(pluck=True)
+	)
 	for docname in docs:
 		update_eta_docstatus(connector,docname)
 	# Background job — explicit commit so status updates are visible immediately after the run.
@@ -124,6 +138,7 @@ def create_eta_log(
 	submitted_by: str = None,
 	submission_reason: str = None
 ):
+	# the integration writes its own log; callers check the user's rights on the invoice first
 	doc = frappe.get_doc({
 		"doctype": "ETA Log", 
 		"from_doctype": from_doctype,
@@ -136,7 +151,7 @@ def create_eta_log(
 		"submitted_by": submitted_by,
 		"submission_reason": submission_reason
 
-	}).insert()
+	}).insert(ignore_permissions=True)
 	return doc
 
 def parse_error_details(error_object):
