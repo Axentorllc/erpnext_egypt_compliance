@@ -131,7 +131,7 @@ class ETALog(Document):
         submitter = EReceiptSubmitter(connector)
         for doc in self.documents:
             eta_response = submitter.get_receipt_status(doc.uuid)
-            fieldname = "eta_status" if doc.reference_doctype == "Sales Invoice" else "custome_eta_status"
+            fieldname = "eta_status" if doc.reference_doctype == "Sales Invoice" else "custom_eta_status"
             if isinstance(eta_response, dict):
                 if eta_response.get("receipt", {}).get("status"):
                     receipt_status = eta_response["receipt"]["status"]
