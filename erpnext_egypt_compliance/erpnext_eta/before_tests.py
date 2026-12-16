@@ -35,3 +35,7 @@ def before_tests():
 	set_defaults_for_tests()
 	# the test runner reads these records in later transactions
 	frappe.db.commit()  # nosemgrep
+
+	# Don't build ERPNext's sample records (_Test Company and friends), as v16 already doesn't.
+	# Our always-required ETA fields block them; turn this off once those fields are optional.
+	frappe.flags.skip_test_records = True
