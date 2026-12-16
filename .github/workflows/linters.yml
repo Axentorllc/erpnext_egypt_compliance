@@ -56,12 +56,13 @@ jobs:
         run: pip install ruff semgrep
 
       # Only the files this PR changes, so old warnings elsewhere do not fail every PR.
+      # hooks.py imports are read by Frappe by name (app_version), so F401 there is a false alarm.
       - name: Ruff (pyflakes)
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           files=$(git diff --name-only --diff-filter=AM "$BASE_SHA" HEAD -- '*.py')
-          if [ -n "$files" ]; then ruff check --isolated --select F $files; fi
+          if [ -n "$files" ]; then ruff check --isolated --select F --per-file-ignores '**/hooks.py:F401' $files; fi
 
       # Frappe's rules, as in Frappe, ERPNext and HRMS. The baseline reports only what this PR adds.
       - name: Semgrep (Frappe rules)
