@@ -33,4 +33,5 @@ def before_tests():
 		)
 
 	set_defaults_for_tests()
-	frappe.db.commit()  # nosemgrep: the test runner reads these records in later transactions
+	# the test runner reads these records in later transactions
+	frappe.db.commit()  # nosemgrep
