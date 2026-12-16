@@ -1,6 +1,10 @@
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import IntegrationTestCase as BASE
 
+from erpnext_egypt_compliance.erpnext_eta import utils
+from erpnext_egypt_compliance.erpnext_eta.ereceipt_schema import SingleTaxableItems, submit_ereceipt
 from erpnext_egypt_compliance.erpnext_eta.ereceipt_submitter import EReceiptSubmitter
 
 CASHIER = "eta-cashier@example.com"  # no System Manager, so no rights on ETA Log
@@ -86,3 +90,57 @@ class TestEReceiptResponse(BASE):
 
         self.assertEqual(self.get_log(receipt).submission_status, "Failed")
         self.assertFalse(frappe.db.get_value("POS Invoice", receipt, "custom_eta_uuid"))
+
+    def test_update_receipts_status_writes_the_pos_receipt_status(self):
+        receipt = make_row("POS Invoice", "ETA-TEST-RCPT-STATUS")
+        response = frappe._dict(
+            submissionId=self.submission_id,
+            status_code=202,
+            acceptedDocuments=[{"uuid": "U4", "longId": "L4", "hashKey": "H4", "receiptNumber": receipt}],
+            rejectedDocuments=[],
+        )
+        self.process("POS Invoice", response, receipt)
+        log = self.get_log(receipt)
+
+        target = "erpnext_egypt_compliance.erpnext_eta.doctype.eta_log.eta_log.EReceiptSubmitter"
+        with patch("frappe.get_doc"), patch(target) as submitter:
+            submitter.return_value.get_receipt_status.return_value = {"receipt": {"status": "Valid"}}
+            log.update_receipts_status()
+
+        self.assertEqual(frappe.db.get_value("POS Invoice", receipt, "custom_eta_status"), "Valid")
+
+    def test_a_receipt_already_at_eta_is_not_sent_again(self):
+        for doctype, field in (("POS Invoice", "custom_eta_status"), ("Sales Invoice", "eta_status")):
+            docname = make_row(doctype, f"ETA-TEST-SENT-{field}")
+            frappe.db.set_value(doctype, docname, field, "Valid")
+            with patch("erpnext_egypt_compliance.erpnext_eta.ereceipt_schema.build_erceipt_json") as build:
+                self.assertRaises(frappe.ValidationError, submit_ereceipt, docname, None, doctype)
+            build.assert_not_called()
+
+    def test_hourly_status_fetch_skips_sales_invoice_receipts(self):
+        receipt = make_row("Sales Invoice", "ETA-TEST-FETCH-RCPT")
+        einvoice = make_row("Sales Invoice", "ETA-TEST-FETCH-EINV")
+        for docname, pos_profile in ((receipt, "ETA-TEST-POS"), (einvoice, None)):
+            frappe.db.set_value("Sales Invoice", docname, "eta_status", "Submitted")
+            frappe.get_doc(
+                {
+                    "doctype": "ETA Log",
+                    "from_doctype": "Sales Invoice",
+                    "pos_profile": pos_profile,
+                    "documents": [{"reference_doctype": "Sales Invoice", "reference_document": docname}],
+                }
+            ).insert(ignore_links=True)
+
+        with (
+            patch.object(utils, "get_company_eta_connector"),
+            patch.object(utils, "update_eta_docstatus") as fetch,
+            patch.object(frappe.db, "commit"),
+        ):
+            utils.autofetch_eta_status("any company")
+
+        polled = {call.args[1] for call in fetch.call_args_list}
+        self.assertIn(einvoice, polled)
+        self.assertNotIn(receipt, polled)
+
+    def test_receipt_tax_rate_can_have_decimals(self):
+        self.assertEqual(SingleTaxableItems(taxType="T1", subType="V001", amount=1.25, rate=12.5).rate, 12.5)
