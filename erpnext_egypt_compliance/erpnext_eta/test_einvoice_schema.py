@@ -1,13 +1,15 @@
-"""Unit tests for the e-invoice schema helpers. No database needed: lookups are mocked."""
+"""Tests for the e-invoice schema helpers, on real records: no mocks.
 
-from unittest.mock import patch
+Each test rolls back what it created.
+"""
 
 import frappe
+from frappe.utils.nestedset import get_root_of
 
 try:
-	from frappe.tests import UnitTestCase  # Frappe 16
-except ImportError:  # Frappe 15 has no UnitTestCase
-	from unittest import TestCase as UnitTestCase
+	from frappe.tests import IntegrationTestCase  # Frappe 16
+except ImportError:  # Frappe 15
+	from frappe.tests.utils import FrappeTestCase as IntegrationTestCase
 
 from erpnext_egypt_compliance.erpnext_eta import einvoice_schema
 from erpnext_egypt_compliance.erpnext_eta.einvoice_schema import (
@@ -22,12 +24,30 @@ from erpnext_egypt_compliance.erpnext_eta.einvoice_schema import (
 from erpnext_egypt_compliance.erpnext_eta.utils import eta_round
 
 
-def invoice(data, show_discount=True):
-	"""Set the invoice and discount setting that the schema helpers read."""
-	return patch.multiple(einvoice_schema, INVOICE_RAW_DATA=data, SHOW_DISCOUNT=show_discount)
+def as_read(doctype, **values):
+	"""A document as the e-invoice builder reads it: frappe.get_doc(...).as_dict()."""
+	return frappe.new_doc(doctype).update(values).as_dict()
 
 
-class TestEtaRound(UnitTestCase):
+def use_invoice(show_discount=True, **values):
+	"""Load an invoice the way set_global_raw_data does for a real one."""
+	einvoice_schema.INVOICE_RAW_DATA = as_read("Sales Invoice", **values)
+	einvoice_schema.SHOW_DISCOUNT = show_discount
+
+
+def invoice_item(**values):
+	return as_read("Sales Invoice Item", **values)
+
+
+class EInvoiceTestCase(IntegrationTestCase):
+	def tearDown(self):
+		frappe.db.rollback()
+		einvoice_schema.INVOICE_RAW_DATA = {}
+		einvoice_schema.SHOW_DISCOUNT = True
+		super().tearDown()
+
+
+class TestEtaRound(EInvoiceTestCase):
 	def test_default_is_five_decimals(self):
 		self.assertEqual(eta_round(1.234567), 1.23457)
 
@@ -41,147 +61,136 @@ class TestEtaRound(UnitTestCase):
 		self.assertEqual(eta_round(1.23456789, 8), 1.23457)
 
 	def test_zero_decimals_uses_the_net_rate_precision(self):
-		with patch.object(frappe, "get_precision", return_value=2) as get_precision:
-			self.assertEqual(eta_round(1.2345, 0), 1.23)
-		get_precision.assert_called_once_with("Sales Invoice Item", "net_rate")
+		precision = frappe.get_precision("Sales Invoice Item", "net_rate") or 2
+		self.assertEqual(eta_round(1.23456789, 0), round(1.23456789, min(precision, 5)))
 
 
-class TestItemCodeAndType(UnitTestCase):
-	def test_item_code_and_type(self):
-		values = {
-			("ETA Settings", "ETA Settings", "eta_item_code"): "456",
-			("Brand", None, "eta_item_code"): "Brand_code",
-			("Brand", None, "eta_code_type"): "Brand_type",
-			("Item Group", None, "eta_item_code"): "Item_group_code",
-			("Item Group", None, "eta_code_type"): "Item_group_type",
-		}
-		item = {"eta_code_type": "EGS", "eta_inherit_brand": False, "eta_inherit_item_group": False}
-		cases = [
-			# the item's own code
-			({**item, "eta_item_code": "123"}, ("123", "EGS")),
-			# no item code: the ETA Settings default
-			({**item, "eta_item_code": None}, ("456", "EGS")),
-			({**item, "eta_item_code": "123", "eta_inherit_brand": True}, ("Brand_code", "Brand_type")),
-			(
-				{**item, "eta_item_code": "123", "eta_inherit_item_group": True},
-				("Item_group_code", "Item_group_type"),
-			),
-		]
-		with patch.object(frappe, "get_value", side_effect=lambda *args, **kwargs: values.get(args)):
-			for item_data, expected in cases:
-				with self.subTest(item_data=item_data):
-					self.assertEqual(_get_item_code_and_type(item_data), expected)
+class TestItemCodeAndType(EInvoiceTestCase):
+	def setUp(self):
+		super().setUp()
+		frappe.db.set_single_value("ETA Settings", "eta_item_code", "SETTINGS-CODE")
+		self.brand = (
+			frappe.get_doc(
+				{
+					"doctype": "Brand",
+					"brand": "_Test ETA Brand",
+					"eta_item_code": "BRAND-CODE",
+					"eta_code_type": "GS1",
+				}
+			)
+			.insert()
+			.name
+		)
+		self.item_group = (
+			frappe.get_doc(
+				{
+					"doctype": "Item Group",
+					"item_group_name": "_Test ETA Item Group",
+					"parent_item_group": get_root_of("Item Group"),
+					"eta_item_code": "GROUP-CODE",
+					"eta_code_type": "GS1",
+				}
+			)
+			.insert()
+			.name
+		)
+
+	def item(self, **values):
+		return as_read("Item", eta_code_type="EGS", brand=self.brand, item_group=self.item_group, **values)
+
+	def test_the_item_own_code(self):
+		self.assertEqual(_get_item_code_and_type(self.item(eta_item_code="ITEM-CODE")), ("ITEM-CODE", "EGS"))
+
+	def test_no_item_code_uses_eta_settings(self):
+		self.assertEqual(_get_item_code_and_type(self.item(eta_item_code=None)), ("SETTINGS-CODE", "EGS"))
+
+	def test_inherit_from_brand(self):
+		item = self.item(eta_item_code="ITEM-CODE", eta_inherit_brand=1)
+		self.assertEqual(_get_item_code_and_type(item), ("BRAND-CODE", "GS1"))
+
+	def test_inherit_from_item_group(self):
+		item = self.item(eta_item_code="ITEM-CODE", eta_inherit_item_group=1)
+		self.assertEqual(_get_item_code_and_type(item), ("GROUP-CODE", "GS1"))
 
 
-class TestItemUnitValue(UnitTestCase):
-	def test_discount_shown(self):
-		cases = [
-			# EGP, item has a price list rate (discount case): amountEGP is the pre-discount price
-			(
-				{"currency": "EGP"},
-				{"net_rate": 90.0, "base_price_list_rate": 100.0},
-				Value(currencySold="EGP", amountEGP=100.0),
-			),
-			# EGP, no price list rate (manual price, no discount): falls back to net_rate
-			(
-				{"currency": "EGP"},
-				{"net_rate": 100.0, "base_price_list_rate": 0.0},
-				Value(currencySold="EGP", amountEGP=100.0),
-			),
-			# foreign currency with a price list rate: amountEGP uses base_price_list_rate
-			(
-				{"currency": "USD", "conversion_rate": 30.0},
-				{"net_rate": 3.0, "rate": 3.0, "price_list_rate": 3.5, "base_price_list_rate": 105.0},
-				Value(currencySold="USD", amountEGP=105.0, amountSold=3.5, currencyExchangeRate=30.0),
-			),
-			# foreign currency, no price list rate: net_rate * conversion_rate
-			(
-				{"currency": "USD", "conversion_rate": 30.0},
-				{"net_rate": 3.0, "rate": 3.0, "price_list_rate": 0.0, "base_price_list_rate": 0.0},
-				Value(currencySold="USD", amountEGP=90.0, amountSold=3.0, currencyExchangeRate=30.0),
-			),
-		]
-		for invoice_data, item_data, expected in cases:
-			with self.subTest(invoice=invoice_data, item=item_data), invoice(invoice_data):
-				self.assertEqual(_get_item_unit_value(item_data), expected)
+class TestItemUnitValue(EInvoiceTestCase):
+	def test_egp_with_price_list_rate(self):
+		"""Discount case: amountEGP is the pre-discount price."""
+		use_invoice(currency="EGP")
+		item = invoice_item(net_rate=90.0, base_price_list_rate=100.0)
+		self.assertEqual(_get_item_unit_value(item), Value(currencySold="EGP", amountEGP=100.0))
 
-	def test_discount_hidden(self):
-		"""The price list rate is ignored; net_rate and rate are used instead."""
-		cases = [
-			(
-				{"currency": "EGP"},
-				{"net_rate": 90.0, "base_price_list_rate": 100.0},
-				Value(currencySold="EGP", amountEGP=90.0),
-			),
-			(
-				{"currency": "USD", "conversion_rate": 30.0},
-				{"net_rate": 3.0, "rate": 3.0, "price_list_rate": 3.5, "base_price_list_rate": 105.0},
-				Value(currencySold="USD", amountEGP=90.0, amountSold=3.0, currencyExchangeRate=30.0),
-			),
-		]
-		for invoice_data, item_data, expected in cases:
-			with (
-				self.subTest(invoice=invoice_data, item=item_data),
-				invoice(invoice_data, show_discount=False),
-			):
-				self.assertEqual(_get_item_unit_value(item_data), expected)
+	def test_egp_without_price_list_rate(self):
+		"""Manual price, no discount: falls back to net_rate."""
+		use_invoice(currency="EGP")
+		item = invoice_item(net_rate=100.0, base_price_list_rate=0.0)
+		self.assertEqual(_get_item_unit_value(item), Value(currencySold="EGP", amountEGP=100.0))
+
+	def test_foreign_currency_with_price_list_rate(self):
+		use_invoice(currency="USD", conversion_rate=30.0)
+		item = invoice_item(net_rate=3.0, rate=3.0, price_list_rate=3.5, base_price_list_rate=105.0)
+		self.assertEqual(
+			_get_item_unit_value(item),
+			Value(currencySold="USD", amountEGP=105.0, amountSold=3.5, currencyExchangeRate=30.0),
+		)
+
+	def test_foreign_currency_without_price_list_rate(self):
+		"""amountEGP is net_rate * conversion_rate."""
+		use_invoice(currency="USD", conversion_rate=30.0)
+		item = invoice_item(net_rate=3.0, rate=3.0, price_list_rate=0.0, base_price_list_rate=0.0)
+		self.assertEqual(
+			_get_item_unit_value(item),
+			Value(currencySold="USD", amountEGP=90.0, amountSold=3.0, currencyExchangeRate=30.0),
+		)
+
+	def test_discount_hidden_ignores_the_price_list_rate(self):
+		use_invoice(currency="EGP", show_discount=False)
+		item = invoice_item(net_rate=90.0, base_price_list_rate=100.0)
+		self.assertEqual(_get_item_unit_value(item), Value(currencySold="EGP", amountEGP=90.0))
+
+		use_invoice(currency="USD", conversion_rate=30.0, show_discount=False)
+		item = invoice_item(net_rate=3.0, rate=3.0, price_list_rate=3.5, base_price_list_rate=105.0)
+		self.assertEqual(
+			_get_item_unit_value(item),
+			Value(currencySold="USD", amountEGP=90.0, amountSold=3.0, currencyExchangeRate=30.0),
+		)
 
 
-class TestSalesAndNetTotals(UnitTestCase):
-	def test_discount_shown(self):
-		cases = [
-			# EGP with a discount: salesTotal (pre-discount) differs from netTotal
-			(
-				{"currency": "EGP"},
-				{"base_amount": 90.0, "net_amount": 90.0, "qty": 1.0, "base_price_list_rate": 100.0},
-				(100.0, 90.0),
-			),
-			# EGP, no price list rate: salesTotal falls back to netTotal
-			(
-				{"currency": "EGP"},
-				{"base_amount": 100.0, "net_amount": 100.0, "qty": 1.0, "base_price_list_rate": 0.0},
-				(100.0, 100.0),
-			),
-			# foreign currency with a discount
-			(
-				{"currency": "USD", "conversion_rate": 30.0},
-				{"base_amount": 2700.0, "net_amount": 90.0, "qty": 1.0, "base_price_list_rate": 3300.0},
-				(3300.0, 2700.0),
-			),
-			# foreign currency, no price list rate: net_amount * conversion_rate
-			(
-				{"currency": "USD", "conversion_rate": 30.0},
-				{"base_amount": 3000.0, "net_amount": 100.0, "qty": 1.0, "base_price_list_rate": 0.0},
-				(3000.0, 3000.0),
-			),
-		]
-		for invoice_data, item_data, expected in cases:
-			with self.subTest(invoice=invoice_data, item=item_data), invoice(invoice_data):
-				self.assertEqual(_get_sales_and_net_totals(item_data), expected)
+class TestSalesAndNetTotals(EInvoiceTestCase):
+	def test_egp_with_discount(self):
+		"""salesTotal (pre-discount) differs from netTotal."""
+		use_invoice(currency="EGP")
+		item = invoice_item(base_amount=90.0, net_amount=90.0, qty=1.0, base_price_list_rate=100.0)
+		self.assertEqual(_get_sales_and_net_totals(item), (100.0, 90.0))
 
-	def test_discount_hidden(self):
-		"""salesTotal equals netTotal whatever the price list rate."""
-		cases = [
-			(
-				{"currency": "EGP"},
-				{"base_amount": 90.0, "net_amount": 90.0, "qty": 1.0, "base_price_list_rate": 100.0},
-				(90.0, 90.0),
-			),
-			(
-				{"currency": "USD", "conversion_rate": 30.0},
-				{"base_amount": 2700.0, "net_amount": 90.0, "qty": 1.0, "base_price_list_rate": 3300.0},
-				(2700.0, 2700.0),
-			),
-		]
-		for invoice_data, item_data, expected in cases:
-			with (
-				self.subTest(invoice=invoice_data, item=item_data),
-				invoice(invoice_data, show_discount=False),
-			):
-				self.assertEqual(_get_sales_and_net_totals(item_data), expected)
+	def test_egp_without_price_list_rate(self):
+		"""salesTotal falls back to netTotal."""
+		use_invoice(currency="EGP")
+		item = invoice_item(base_amount=100.0, net_amount=100.0, qty=1.0, base_price_list_rate=0.0)
+		self.assertEqual(_get_sales_and_net_totals(item), (100.0, 100.0))
+
+	def test_foreign_currency_with_discount(self):
+		use_invoice(currency="USD", conversion_rate=30.0)
+		item = invoice_item(base_amount=2700.0, net_amount=90.0, qty=1.0, base_price_list_rate=3300.0)
+		self.assertEqual(_get_sales_and_net_totals(item), (3300.0, 2700.0))
+
+	def test_foreign_currency_without_price_list_rate(self):
+		"""netTotal is net_amount * conversion_rate."""
+		use_invoice(currency="USD", conversion_rate=30.0)
+		item = invoice_item(base_amount=3000.0, net_amount=100.0, qty=1.0, base_price_list_rate=0.0)
+		self.assertEqual(_get_sales_and_net_totals(item), (3000.0, 3000.0))
+
+	def test_discount_hidden_makes_sales_total_equal_net_total(self):
+		use_invoice(currency="EGP", show_discount=False)
+		item = invoice_item(base_amount=90.0, net_amount=90.0, qty=1.0, base_price_list_rate=100.0)
+		self.assertEqual(_get_sales_and_net_totals(item), (90.0, 90.0))
+
+		use_invoice(currency="USD", conversion_rate=30.0, show_discount=False)
+		item = invoice_item(base_amount=2700.0, net_amount=90.0, qty=1.0, base_price_list_rate=3300.0)
+		self.assertEqual(_get_sales_and_net_totals(item), (2700.0, 2700.0))
 
 
-class TestDiscount(UnitTestCase):
+class TestDiscount(EInvoiceTestCase):
 	def test_discount_from_sales_and_net_totals(self):
 		"""The discount comes from the salesTotal/netTotal split, as _get_item_data builds it."""
 		# list price 100, sold at 80
@@ -193,51 +202,56 @@ class TestDiscount(UnitTestCase):
 		self.assertEqual(eta_round(100.0 - 100.0), 0)
 
 
-class TestNetTotalAmount(UnitTestCase):
+class TestNetTotalAmount(EInvoiceTestCase):
 	def test_egp_invoice(self):
 		"""EGP: the net total after invoice discounts, and the grand total."""
-		data = {
-			"currency": "EGP",
-			"conversion_rate": 1,
-			"base_total": 120,
-			"net_total": 100,
-			"base_grand_total": 114,
-		}
-		with invoice(data):
-			self.assertEqual(get_net_total_amount(), (100, 114))
+		use_invoice(currency="EGP", conversion_rate=1, base_total=120, net_total=100, base_grand_total=114)
+		self.assertEqual(get_net_total_amount(), (100, 114))
 
 	def test_foreign_currency_invoice(self):
 		"""Foreign currency: the company-currency (EGP) total, returned for both values."""
-		data = {
-			"currency": "USD",
-			"conversion_rate": 50,
-			"base_total": 5000,
-			"net_total": 100,
-			"base_grand_total": 5700,
-		}
-		with invoice(data):
-			self.assertEqual(get_net_total_amount(), (5000, 5000))
+		use_invoice(currency="USD", conversion_rate=50, base_total=5000, net_total=100, base_grand_total=5700)
+		self.assertEqual(get_net_total_amount(), (5000, 5000))
 
 
-class TestResolveShowDiscount(UnitTestCase):
-	def test_company_or_price_list(self):
-		"""Shown when the Company or the invoice's selling Price List turns it on."""
-		cases = [
-			# company flag, price list flag, selling price list, shown
-			(1, 0, "Wholesale", True),
-			(0, 1, "Retail", True),
-			(0, 0, "Wholesale", False),
-			(1, 1, "Retail", True),
-			# no selling price list: the Company flag decides
-			(1, 0, None, True),
-			(0, 0, None, False),
-		]
-		for company_flag, price_list_flag, selling_price_list, expected in cases:
-			with (
-				self.subTest(
-					company=company_flag, price_list=price_list_flag, selling_price_list=selling_price_list
-				),
-				patch.object(frappe, "get_value", return_value=price_list_flag),
-			):
-				company = {"show_discount_on_tax_invoice": company_flag}
-				self.assertIs(_resolve_show_discount(company, selling_price_list), expected)
+class TestResolveShowDiscount(EInvoiceTestCase):
+	"""Shown when the Company or the invoice's selling Price List turns it on."""
+
+	def setUp(self):
+		super().setUp()
+		self.discount_on = self.make_price_list("_Test ETA Price List Discount On", 1)
+		self.discount_off = self.make_price_list("_Test ETA Price List Discount Off", 0)
+
+	@staticmethod
+	def make_price_list(name, show_discount):
+		return (
+			frappe.get_doc(
+				{
+					"doctype": "Price List",
+					"price_list_name": name,
+					"currency": "EGP",
+					"selling": 1,
+					"show_discount_on_tax_invoice": show_discount,
+				}
+			)
+			.insert()
+			.name
+		)
+
+	def shown(self, company_flag, selling_price_list):
+		company = as_read("Company", show_discount_on_tax_invoice=company_flag)
+		return _resolve_show_discount(company, selling_price_list)
+
+	def test_company_on(self):
+		self.assertIs(self.shown(1, self.discount_off), True)
+		self.assertIs(self.shown(1, self.discount_on), True)
+
+	def test_price_list_turns_it_on(self):
+		self.assertIs(self.shown(0, self.discount_on), True)
+
+	def test_both_off(self):
+		self.assertIs(self.shown(0, self.discount_off), False)
+
+	def test_no_selling_price_list_uses_the_company(self):
+		self.assertIs(self.shown(1, None), True)
+		self.assertIs(self.shown(0, None), False)
