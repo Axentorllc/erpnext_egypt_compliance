@@ -1,0 +1,80 @@
+name: Linters
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+concurrency:
+  group: linters-${{ github.event.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  commits:
+    name: Commit Titles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install commitlint
+        run: npm install --no-save @commitlint/cli @commitlint/config-conventional
+
+      - name: Check commit titles
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: npx commitlint --verbose --from "$BASE_SHA" --to "$HEAD_SHA"
+
+      # A squash merge makes the PR title the commit message, so it follows the same rules.
+      # The title comes in through env, never inside the script, so it cannot run as shell code.
+      - name: Check PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s\n' "$PR_TITLE" | npx commitlint --verbose
+
+  code:
+    name: Code Checks
+    # Release PRs (a hotfix branch into main or version-16) carry weeks of commits, each already
+    # checked in its own PR, plus code from before these checks. A skipped check counts as passed.
+    if: github.head_ref != 'version-15-hotfix' && github.head_ref != 'version-16-hotfix'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install ruff and semgrep
+        run: pip install ruff semgrep
+
+      # Only the files this PR changes. Real bugs (undefined names and the like) fail the check.
+      # Unused imports and variables (F401, F841) and f-strings without placeholders (F541) only show
+      # as notes on the PR until the old ones are cleaned up, so a PR is not failed for code it did not write.
+      # hooks.py imports are read by Frappe by name (app_version), so F401 there is a false alarm.
+      - name: Ruff (pyflakes)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          files=$(git diff --name-only --diff-filter=AM "$BASE_SHA" HEAD -- '*.py')
+          if [ -z "$files" ]; then exit 0; fi
+          ruff check --isolated --select F401,F541,F841 --per-file-ignores '**/hooks.py:F401' --output-format=github --exit-zero $files | sed 's/^::error /::warning /'
+          ruff check --isolated --select F --ignore F401,F541,F841 $files
+
+      # Frappe's rules, as in Frappe, ERPNext and HRMS. The baseline reports only what this PR adds.
+      - name: Semgrep (Frappe rules)
+        env:
+          SEMGREP_BASELINE_REF: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git clone --depth 1 https://github.com/frappe/semgrep-rules.git /tmp/frappe-semgrep-rules
+          semgrep ci --config /tmp/frappe-semgrep-rules/rules --config r/python.lang.correctness --metrics=off

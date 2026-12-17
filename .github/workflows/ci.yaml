@@ -1,22 +1,25 @@
-
 name: CI
 
+# The same file runs on both release lines: the Frappe version comes from pyproject.toml.
 on:
   push:
-    branches: [main, version-15-hotfix]
+    branches: [main, version-15-hotfix, version-16, version-16-hotfix]
   pull_request:
-    branches: [main, version-15-hotfix]
+    branches: [main, version-15-hotfix, version-16, version-16-hotfix]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.event.number || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   tests:
+    name: Server Tests
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-    name: Server
+    timeout-minutes: 45
 
     services:
       redis-cache:
@@ -37,72 +40,92 @@ jobs:
 
     steps:
       - name: Clone
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
-      - name: Find tests
+      - name: Check Python syntax and merge conflicts
         run: |
-          echo "Finding tests"
-          grep -rn "def test" > /dev/null
+          python3 -m compileall -q -f .
+          if grep -rl --exclude-dir=.git "^<<<<<<< " .; then
+            echo "Found merge conflict markers"
+            exit 1
+          fi
+
+      - name: Pick versions
+        id: v
+        run: |
+          major=$(grep -oP '^frappe = ">=\K[0-9]+' pyproject.toml)
+          case "$major" in
+            15) python=3.11; node=18 ;;
+            16) python=3.14; node=24 ;;
+            *) echo "Unknown Frappe version '$major' in pyproject.toml"; exit 1 ;;
+          esac
+          echo "branch=version-$major" >> "$GITHUB_OUTPUT"
+          echo "python=$python" >> "$GITHUB_OUTPUT"
+          echo "node=$node" >> "$GITHUB_OUTPUT"
 
       - name: Setup Python
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v7
         with:
-          python-version: '3.10'
+          python-version: ${{ steps.v.outputs.python }}
 
       - name: Setup Node
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v7
         with:
-          node-version: 18
+          node-version: ${{ steps.v.outputs.node }}
           check-latest: true
 
       - name: Cache pip
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('**/*requirements.txt', '**/pyproject.toml', '**/setup.py', '**/setup.cfg') }}
+          key: ${{ runner.os }}-pip-${{ steps.v.outputs.branch }}-${{ hashFiles('pyproject.toml') }}
           restore-keys: |
-            ${{ runner.os }}-pip-
-            ${{ runner.os }}-
+            ${{ runner.os }}-pip-${{ steps.v.outputs.branch }}-
 
       - name: Get yarn cache directory path
         id: yarn-cache-dir-path
-        run: 'echo "dir=$(yarn cache dir)" >> $GITHUB_OUTPUT'
+        run: echo "dir=$(yarn cache dir)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache@v4
-        id: yarn-cache
+      - name: Cache yarn
+        uses: actions/cache@v6
         with:
           path: ${{ steps.yarn-cache-dir-path.outputs.dir }}
-          key: ${{ runner.os }}-yarn-${{ hashFiles('**/yarn.lock') }}
+          key: ${{ runner.os }}-yarn-${{ steps.v.outputs.branch }}
           restore-keys: |
             ${{ runner.os }}-yarn-
 
       - name: Install MariaDB Client
-        run: sudo apt-get install mariadb-client
+        run: sudo apt-get update && sudo apt-get install -y mariadb-client
 
       - name: Setup
+        env:
+          BRANCH: ${{ steps.v.outputs.branch }}
         run: |
+          # the service container has no TLS; the MariaDB client requires it by default
+          printf '[client-mariadb]\nskip-ssl\n' > ~/.my.cnf
           pip install frappe-bench
-          bench init --frappe-branch version-15 --skip-redis-config-generation --skip-assets --python "$(which python)" ~/frappe-bench
+          bench init --frappe-branch "$BRANCH" --skip-redis-config-generation --skip-assets --python "$(which python)" ~/frappe-bench
           mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL character_set_server = 'utf8mb4'"
           mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL collation_server = 'utf8mb4_unicode_ci'"
 
       - name: Install
         working-directory: /home/runner/frappe-bench
+        env:
+          BRANCH: ${{ steps.v.outputs.branch }}
+          CI: 'Yes'
         run: |
-          bench get-app --branch version-15 erpnext
-          bench get-app --branch version-15 payments
-          bench get-app erpnext_egypt_compliance $GITHUB_WORKSPACE
+          bench get-app --branch "$BRANCH" erpnext
+          bench get-app --branch "$BRANCH" payments
+          bench get-app erpnext_egypt_compliance "$GITHUB_WORKSPACE"
           bench setup requirements --dev
           bench new-site --db-root-password root --admin-password admin test_site
+          bench --site test_site install-app erpnext
           bench --site test_site install-app erpnext_egypt_compliance
-          bench build
-        env:
-          CI: 'Yes'
 
-      # - name: Run Tests
-      #   working-directory: /home/runner/frappe-bench
-      #   run: |
-      #     bench --site test_site set-config allow_tests true
-      #     bench --site test_site run-tests --app erpnext_egypt_compliance
-      #   env:
-      #     TYPE: server
+      - name: Run Tests
+        working-directory: /home/runner/frappe-bench
+        env:
+          TYPE: server
+        run: |
+          bench --site test_site set-config allow_tests true
+          bench --site test_site run-tests --app erpnext_egypt_compliance

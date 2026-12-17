@@ -65,6 +65,11 @@ scheduler_events = {
     ],
 }
 
+# Testing
+# -------
+# a CI site skips the setup wizard: complete it first, as ERPNext and HRMS do, so test records can be made
+before_tests = "erpnext_egypt_compliance.erpnext_eta.before_tests.before_tests"
+
 
 # Authentication and authorization
 # --------------------------------
@@ -113,6 +118,12 @@ fixtures = [
                     "Sales Invoice-eta_exchange_rate",
                     "Sales Invoice-eta_cancellation_reason",
 					"Sales Invoice-custom_eta_more_details",
+                    "POS Invoice-eta_details",
+                    "POS Invoice-custom_eta_status",
+                    "POS Invoice-custom_eta_submission_id",
+                    "POS Invoice-custom_eta_uuid",
+                    "POS Invoice-custom_eta_long_id",
+                    "POS Invoice-custom_eta_hash_key",
                     "Company-eta_details",
                     "Company-eta_issuer_type",
                     "Company-eta_tax_id",

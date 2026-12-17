@@ -38,28 +38,28 @@ class ETALog(Document):
         self.submission_summary = summary_message
         self.submission_status = submission_status
         self.process_documents(eta_response)
-        self.save()
+        self.save(ignore_permissions=True)
 
     def _handle_error_response(self, eta_response):
         self.status_code = eta_response.get("status_code", None)
         self.eta_response = str(eta_response.get("error"))
         self.submission_status = "Failed"
-        self.save()
+        self.save(ignore_permissions=True)
 
     def process_documents(self, eta_response):
-        internal_id_key = "internalId" if self.from_doctype == "Sales Invoice" else "receiptNumber"
         child_rows = frappe._dict({row.reference_document: row for row in self.get("documents", default=[])})
 
+        # e-invoices answer with internalId, e-receipts with receiptNumber (even from a Sales Invoice)
         for doc in eta_response.get("acceptedDocuments", []):
-            if doc.get(internal_id_key):
-                docname = doc.get(internal_id_key)
+            docname = doc.get("internalId") or doc.get("receiptNumber")
+            if docname:
                 self.update_eta_fields(doc, docname, eta_response, eta_response.get("submissionId"), "Submitted")
                 fields = {"uuid": doc.get("uuid"), "long_id": doc.get("longId"), "accepted": True}
                 child_rows.get(docname, {}).update(fields)
 
         for doc in eta_response.get("rejectedDocuments", []):
-            if doc.get(internal_id_key):
-                docname = doc.get(internal_id_key)
+            docname = doc.get("internalId") or doc.get("receiptNumber")
+            if docname:
                 self.update_eta_fields(doc, docname, eta_response, eta_response.get("submissionId"))
                 fields = {
                     "uuid": doc.get("uuid"),
@@ -131,7 +131,7 @@ class ETALog(Document):
         submitter = EReceiptSubmitter(connector)
         for doc in self.documents:
             eta_response = submitter.get_receipt_status(doc.uuid)
-            fieldname = "eta_status" if doc.reference_doctype == "Sales Invoice" else "custome_eta_status"
+            fieldname = "eta_status" if doc.reference_doctype == "Sales Invoice" else "custom_eta_status"
             if isinstance(eta_response, dict):
                 if eta_response.get("receipt", {}).get("status"):
                     receipt_status = eta_response["receipt"]["status"]
