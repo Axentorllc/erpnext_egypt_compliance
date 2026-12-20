@@ -9,8 +9,7 @@ except ImportError:  # Frappe 15
 	from frappe.tests.utils import FrappeTestCase as IntegrationTestCase
 
 from erpnext_egypt_compliance.erpnext_eta import invoice_lock, main
-
-STATUS_FIELD = {"Sales Invoice": "eta_status", "POS Invoice": "custom_eta_status"}
+from erpnext_egypt_compliance.erpnext_eta.invoice_lock import STATUS_FIELD
 
 
 class TestInvoiceLock(IntegrationTestCase):
@@ -26,7 +25,7 @@ class TestInvoiceLock(IntegrationTestCase):
 			}.items():
 				with self.subTest(doctype=doctype, status=status):
 					doc = frappe.new_doc(doctype).update({"name": "ETA-TEST", field: status})
-					# run_method goes through hooks.py, as a real cancel does
+					# the function that hooks.py registers for the event
 					for event in ("before_cancel", "on_cancel"):
 						if blocked:
 							self.assertRaises(frappe.ValidationError, self.run_app_hook, doc, event)
@@ -40,6 +39,7 @@ class TestInvoiceLock(IntegrationTestCase):
 				amended = frappe.new_doc(doctype).update({"amended_from": "ETA-TEST", **old})
 				self.run_app_hook(amended, "before_insert")
 				self.assertFalse([f for f in fields if amended.get(f)])
+				self.assertEqual(amended.get(STATUS_FIELD[doctype]), "")
 
 				not_amended = frappe.new_doc(doctype).update(old)
 				self.run_app_hook(not_amended, "before_insert")
@@ -51,6 +51,18 @@ class TestInvoiceLock(IntegrationTestCase):
 		invoice.db_insert()
 		with self.assertRaisesRegex(frappe.ValidationError, "already Valid at ETA"):
 			main.submit_eta_invoice(invoice.name)
+		main.autosubmit_eta_live_submission(invoice.name, None)  # returns before it builds the document
+		frappe.db.rollback()
+
+	def test_a_sales_invoice_receipt_is_told_to_use_a_return(self):
+		company = frappe.new_doc("Company")
+		company.update({"name": "_Test ETA Receipts", "company_name": "_Test ETA Receipts", "abbr": "_TER"})
+		company.custom_enable_ereceipt = 1
+		company.db_insert()
+		receipt = frappe.new_doc("Sales Invoice")
+		receipt.update({"name": "ETA-TEST", "company": company.name, "pos_profile": "POS", "eta_status": "Valid"})
+		with self.assertRaisesRegex(frappe.ValidationError, "Create a return"):
+			invoice_lock.block_cancel_if_live_at_eta(receipt)
 		frappe.db.rollback()
 
 	def test_every_eta_result_field_exists(self):
@@ -59,6 +71,7 @@ class TestInvoiceLock(IntegrationTestCase):
 
 	def test_messages_have_an_arabic_translation(self):
 		arabic = get_translations_from_csv("ar", "erpnext_egypt_compliance")
+		self.assertIn("{0} is already {1} at ETA", arabic)
 		for doctype, field in STATUS_FIELD.items():
 			doc = frappe.new_doc(doctype).update({"name": "ETA-TEST", field: "Valid"})
 			with self.assertRaises(frappe.ValidationError) as blocked:

@@ -1,3 +1,4 @@
 "The e-receipt for {0} is {1} at ETA, so it cannot be cancelled here. Create a return against it instead.",الإيصال الإلكتروني الخاص بـ {0} حالته {1} لدى مصلحة الضرائب، لذلك لا يمكن إلغاؤه من هنا. أنشئ مرتجعًا مقابله بدلاً من ذلك.
 "{0} is {1} at ETA, so it cannot be cancelled only in ERPNext.<br><br>1. Use ETA > Fetch ETA Status to get the latest status.<br>2. If it is still live, use ETA > Cancel ETA Invoice, then cancel it here.<br>3. If ETA no longer accepts the cancellation, keep it and issue a credit note.",حالة الفاتورة {0} لدى مصلحة الضرائب هي {1}، لذلك لا يمكن إلغاؤها في ERPNext فقط.<br><br>1. استخدم ETA > Fetch ETA Status لتحديث الحالة.<br>2. إذا كانت لا تزال سارية، استخدم ETA > Cancel ETA Invoice ثم ألغِها هنا.<br>3. إذا لم تعد المصلحة تقبل الإلغاء، فأبقِ الفاتورة وأصدر إشعارًا دائنًا.
 Live at ETA,سارية لدى مصلحة الضرائب
+{0} is already {1} at ETA,الفاتورة {0} مسجلة بالفعل لدى مصلحة الضرائب بحالة {1}

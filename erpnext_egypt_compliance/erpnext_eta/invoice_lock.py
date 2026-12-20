@@ -4,6 +4,7 @@ import frappe
 from frappe import _
 
 LIVE_AT_ETA = ("Submitted", "Valid")
+STATUS_FIELD = {"Sales Invoice": "eta_status", "POS Invoice": "custom_eta_status"}
 
 # What ETA returned for one document, plus its signature. eta_exchange_rate is user input, so it stays.
 ETA_RESULT_FIELDS = {
@@ -27,7 +28,7 @@ ETA_RESULT_FIELDS = {
 
 
 def block_cancel_if_live_at_eta(doc, method=None):
-	status = doc.get("custom_eta_status" if doc.doctype == "POS Invoice" else "eta_status")
+	status = doc.get(STATUS_FIELD[doc.doctype])
 	if status not in LIVE_AT_ETA:
 		return
 
@@ -54,3 +55,4 @@ def clear_eta_result_on_amend(doc, method=None):
 	"""Amend copies no_copy fields too, so a new invoice would look like it was already sent to ETA."""
 	if doc.get("amended_from"):
 		doc.update({field: None for field in ETA_RESULT_FIELDS[doc.doctype]})
+		doc.set(STATUS_FIELD[doc.doctype], "")  # as on a new invoice: the status report looks for "", not NULL
