@@ -63,26 +63,19 @@ def get_item_tax_rate(invoice_data, item_row, tax_row, item_code=None, tax=None)
 
 # --- eta_helper.py ---
 def get_company_eta_connector(company, throw_if_no_connector=True):
-	connector = frappe.get_list(
-		"ETA Connector",
-		filters={"company": company, "is_default": 1},
-		fields=["name"],
-		limit=1,
-	)
+	# get_all: finding the company's connector is an internal step, so it must not depend on the
+	# user's rights on ETA Connector. Callers check the user's rights on the invoice.
+	connector = frappe.get_all("ETA Connector", filters={"company": company, "is_default": 1}, pluck="name", limit=1)
 	if connector:
-		return frappe.get_doc("ETA Connector", connector[0].name)
-	elif throw_if_no_connector:
+		return frappe.get_doc("ETA Connector", connector[0])
+	if throw_if_no_connector:
 		frappe.throw("No Default Connector Set.")
-	connectors = frappe.get_list("ETA Connector", filters={"company": company, "is_default": 1})
-	if connectors:
-		connector = frappe.get_doc("ETA Connector", connectors[0]["name"])
-		return connector
-	elif throw_if_no_connector:
-		frappe.throw("No Default Connecter Set.")
 
 
 def autofetch_eta_status(company):
-	connector = get_company_eta_connector(company)
+	connector = get_company_eta_connector(company, throw_if_no_connector=False)
+	if not connector:
+		return
 	# e-receipts also fill eta_status/eta_uuid, but /documents/{uuid} only knows e-invoices.
 	# A receipt's ETA Log has a POS profile; an e-invoice's has none.
 	log, row, invoice = frappe.qb.DocType("ETA Log"), frappe.qb.DocType("ETA Log Documents"), frappe.qb.DocType("Sales Invoice")
@@ -96,7 +89,7 @@ def autofetch_eta_status(company):
 	docs = (
 		frappe.qb.from_(invoice)
 		.select(invoice.name)
-		.where((invoice.eta_status == "Submitted") & invoice.name.notin(receipts))
+		.where((invoice.company == company) & (invoice.eta_status == "Submitted") & invoice.name.notin(receipts))
 		.run(pluck=True)
 	)
 	for docname in docs:
@@ -123,8 +116,8 @@ def autofetch_eta_status_process():
 	for company in companies:
 		try:
 			autofetch_eta_status(company)
-		except:
-			print("An exception occurred")  # TODO handle error properly.
+		except Exception:
+			frappe.log_error(title=f"ETA status fetch failed for {company}"[:140], message=frappe.get_traceback())
 
 
 def create_eta_log(
@@ -189,7 +182,7 @@ def check_unsigned_invoices_and_notify():
 	companies = frappe.get_all("Company", pluck="name")
 	for company in companies:
 		try:
-			connector = get_company_eta_connector(company)
+			connector = get_company_eta_connector(company, throw_if_no_connector=False)
 			
 			if not connector:
 				continue
@@ -257,7 +250,7 @@ def check_not_submitted_invoices_and_notify():
 	companies = frappe.get_all("Company", pluck="name")
 	for company in companies:
 		try:
-			connector = get_company_eta_connector(company)
+			connector = get_company_eta_connector(company, throw_if_no_connector=False)
 			
 			if not connector:
 				continue

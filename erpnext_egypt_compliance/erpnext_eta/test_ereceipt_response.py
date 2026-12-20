@@ -121,7 +121,7 @@ class TestEReceiptResponse(BASE):
         receipt = make_row("Sales Invoice", "ETA-TEST-FETCH-RCPT")
         einvoice = make_row("Sales Invoice", "ETA-TEST-FETCH-EINV")
         for docname, pos_profile in ((receipt, "ETA-TEST-POS"), (einvoice, None)):
-            frappe.db.set_value("Sales Invoice", docname, "eta_status", "Submitted")
+            frappe.db.set_value("Sales Invoice", docname, {"eta_status": "Submitted", "company": "any company"})
             frappe.get_doc(
                 {
                     "doctype": "ETA Log",
