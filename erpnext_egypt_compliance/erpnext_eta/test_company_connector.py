@@ -75,7 +75,7 @@ class TestCompanyConnector(IntegrationTestCase):
 		log = {"method": ["like", "ETA auto submission failed for _Test ETA%"]}
 		frappe.db.delete("Error Log", log)
 		self.addCleanup(frappe.db.delete, "Error Log", log)
-		# these invoices have no customer, so building the ETA document fails before anything is sent
+		# these companies have no branch, so building the ETA document fails before anything is sent
 		for company in (NO_ETA, FIRST, SECOND):
 			main.get_batch_invoices(company)
 		for company, logged in {NO_ETA: 0, FIRST: 1, SECOND: 1}.items():
@@ -83,7 +83,8 @@ class TestCompanyConnector(IntegrationTestCase):
 			self.assertEqual(frappe.db.count("Error Log", {"method": title}), logged, company)
 
 	def test_status_fetch_skips_a_company_without_a_connector(self):
-		self.assertIsNone(utils.autofetch_eta_status(NO_ETA))
+		frappe.db.set_value("Sales Invoice", self.invoices[NO_ETA], "eta_status", "Submitted")
+		utils.autofetch_eta_status(NO_ETA)  # without the skip it would look for a connector and fail
 
 	def test_accountant_gets_the_connector_of_the_invoice_company(self):
 		self.assertFalse(frappe.has_permission("ETA Connector", "read", user=ACCOUNTANT))
@@ -92,9 +93,15 @@ class TestCompanyConnector(IntegrationTestCase):
 			self.assertEqual(utils.get_company_eta_connector(company).name, connector)
 
 	def test_submit_hook_checks_eta_data_only_with_a_connector(self):
+		# a branch address without a street or a building number: ETA would refuse it
+		address, branch = frappe.new_doc("Address"), frappe.new_doc("Branch")
+		address.name = branch.name = branch.eta_branch_address = "_Test ETA Branch"
+		address.db_insert()
+		branch.db_insert()
+		frappe.db.set_value("Company", FIRST, "eta_default_branch", branch.name)
 		frappe.set_user(ACCOUNTANT)
 		validate_eta_before_submit(frappe.get_doc("Sales Invoice", self.invoices[NO_ETA]))
-		with self.assertRaises(frappe.ValidationError):
+		with self.assertRaisesRegex(frappe.ValidationError, "incomplete ETA Master Data"):
 			validate_eta_before_submit(frappe.get_doc("Sales Invoice", self.invoices[FIRST]))
 
 	def test_status_report_stays_closed_to_the_accountant(self):
