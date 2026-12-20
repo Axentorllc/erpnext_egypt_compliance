@@ -110,6 +110,8 @@ def autosubmit_eta_batch_process():
     for company in companies:
         # get_batch_invoices logs its own errors, so one company never stops the others
         get_batch_invoices(company)
+        # Keep what ETA answered for this company, whatever happens to the next one.
+        frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 
 def autosubmit_eta_live_submission(docname, connector):

@@ -12,6 +12,7 @@ except ImportError:  # Frappe 15
 
 from erpnext_egypt_compliance.erpnext_eta import main, utils
 from erpnext_egypt_compliance.erpnext_eta.pre_validation import validate_eta_before_submit
+from erpnext_egypt_compliance.erpnext_eta.report.eta_sales_invoices_status import eta_sales_invoices_status
 
 ACCOUNTANT = "eta-accountant@example.com"
 # the first company has no connector: it used to stop the hourly run for the others
@@ -72,8 +73,10 @@ class TestCompanyConnector(IntegrationTestCase):
 			patch.object(frappe, "get_all", wraps=self.only_test_companies(frappe.get_all)),
 			patch.object(main, "get_invoice_asjson", lambda docname, as_dict: {"internalID": docname}),
 			patch.object(main, "submit_einvoice_background_logger", record),
+			patch.object(frappe.db, "commit") as commit,
 		):
 			main.autosubmit_eta_batch_process()
+		self.assertEqual(commit.call_count, 3)  # once per company, so a later error cannot undo it
 		return sent
 
 	@staticmethod
@@ -118,6 +121,10 @@ class TestCompanyConnector(IntegrationTestCase):
 		with patch("erpnext_egypt_compliance.erpnext_eta.pre_validation.get_invoice_asjson") as build:
 			validate_eta_before_submit(frappe.get_doc("Sales Invoice", self.invoices[FIRST]))
 		build.assert_called_once()
+
+	def test_status_report_stays_closed_to_the_accountant(self):
+		frappe.set_user(ACCOUNTANT)
+		self.assertRaises(frappe.PermissionError, eta_sales_invoices_status.execute, {"company": FIRST})
 
 	def test_accountant_can_refresh_an_expired_token(self):
 		name = self.connectors[FIRST]
