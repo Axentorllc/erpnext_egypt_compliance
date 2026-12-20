@@ -77,7 +77,8 @@ class ETAConnector(Document):
             if eta_response.get("access_token"):
                 self.access_token = eta_response.get("access_token")
                 self.expires_in = frappe.utils.add_to_date(datetime.now(), seconds=eta_response.get("expires_in"))
-                self.save()
+                # the user who submits an invoice need not have rights on ETA Connector
+                self.save(ignore_permissions=True)
                 # Persist the refreshed token immediately so concurrent requests reuse it instead of hitting the IDP again.
                 frappe.db.commit()  # nosemgrep: frappe-manual-commit
                 return eta_response.get("access_token")
