@@ -13,6 +13,7 @@ from erpnext_egypt_compliance.erpnext_eta.utils import (
 from erpnext_egypt_compliance.erpnext_eta.doctype.eta_log.einvoice_logging_utils import submit_einvoice_feedback_logger, submit_einvoice_background_logger
 from erpnext_egypt_compliance.erpnext_eta.utils import get_company_eta_connector
 from erpnext_egypt_compliance.erpnext_eta.einvoice_submitter import EInvoiceSubmitter
+from erpnext_egypt_compliance.erpnext_eta.invoice_lock import LIVE_AT_ETA
 from frappe.utils import nowdate
 
 @frappe.whitelist()
@@ -117,8 +118,11 @@ def autosubmit_eta_live_submission(docname, connector):
 
 
 @frappe.whitelist()
-def submit_eta_invoice(docname, submission_reason=None):
+def submit_eta_invoice(docname: str, submission_reason: str | None = None):
     frappe.has_permission("Sales Invoice", "submit", doc=docname, throw=True)
+    status = frappe.db.get_value("Sales Invoice", docname, "eta_status")
+    if status in LIVE_AT_ETA:
+        frappe.throw(_("{0} is already {1} at ETA").format(docname, _(status)), title=_("ETA Validation"))
     try:
        
         submitted_by = frappe.session.user

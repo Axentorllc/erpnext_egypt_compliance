@@ -22,10 +22,14 @@ doc_events = {
         "before_insert": "erpnext_egypt_compliance.erpnext_eta.invoice_lock.clear_eta_result_on_amend",
         "before_submit": "erpnext_egypt_compliance.erpnext_eta.pre_validation.validate_eta_before_submit",
         "before_cancel": "erpnext_egypt_compliance.erpnext_eta.invoice_lock.block_cancel_if_live_at_eta",
+        # before_cancel is skipped under ignore_validate, which cancelling a POS Closing Entry sets
+        "on_cancel": "erpnext_egypt_compliance.erpnext_eta.invoice_lock.block_cancel_if_live_at_eta",
     },
     "POS Invoice": {
         "before_insert": "erpnext_egypt_compliance.erpnext_eta.invoice_lock.clear_eta_result_on_amend",
         "before_cancel": "erpnext_egypt_compliance.erpnext_eta.invoice_lock.block_cancel_if_live_at_eta",
+        # before_cancel is skipped under ignore_validate, which cancelling a POS Closing Entry sets
+        "on_cancel": "erpnext_egypt_compliance.erpnext_eta.invoice_lock.block_cancel_if_live_at_eta",
     },
     "UOM": {
         "before_insert": "erpnext_egypt_compliance.erpnext_eta.uom_mapping.set_default_eta_uom",

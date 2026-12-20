@@ -1,5 +1,7 @@
 """A document that is live at ETA cannot be cancelled only in ERPNext, and an amended one starts clean."""
 
+from unittest.mock import patch
+
 import frappe
 from frappe.translate import get_translations_from_csv
 
@@ -8,7 +10,7 @@ try:
 except ImportError:  # Frappe 15
 	from frappe.tests.utils import FrappeTestCase as IntegrationTestCase
 
-from erpnext_egypt_compliance.erpnext_eta import invoice_lock
+from erpnext_egypt_compliance.erpnext_eta import invoice_lock, main
 
 STATUS_FIELD = {"Sales Invoice": "eta_status", "POS Invoice": "custom_eta_status"}
 
@@ -27,10 +29,11 @@ class TestInvoiceLock(IntegrationTestCase):
 				with self.subTest(doctype=doctype, status=status):
 					doc = frappe.new_doc(doctype).update({"name": "ETA-TEST", field: status})
 					# run_method goes through hooks.py, as a real cancel does
-					if blocked:
-						self.assertRaises(frappe.ValidationError, self.run_app_hook, doc, "before_cancel")
-					else:
-						self.run_app_hook(doc, "before_cancel")
+					for event in ("before_cancel", "on_cancel"):
+						if blocked:
+							self.assertRaises(frappe.ValidationError, self.run_app_hook, doc, event)
+						else:
+							self.run_app_hook(doc, event)
 
 	def test_amended_document_drops_the_old_eta_result(self):
 		for doctype, fields in invoice_lock.ETA_RESULT_FIELDS.items():
@@ -43,6 +46,15 @@ class TestInvoiceLock(IntegrationTestCase):
 				not_amended = frappe.new_doc(doctype).update(old)
 				self.run_app_hook(not_amended, "before_insert")
 				self.assertEqual({f: not_amended.get(f) for f in fields}, old)
+
+	def test_an_invoice_live_at_eta_is_not_sent_again(self):
+		invoice = frappe.new_doc("Sales Invoice")
+		invoice.update({"name": "ETA-TEST-RESEND", "eta_status": "Valid"})
+		invoice.db_insert()
+		with patch.object(main, "submit_einvoice_feedback_logger") as send:
+			self.assertRaises(frappe.ValidationError, main.submit_eta_invoice, invoice.name)
+		send.assert_not_called()
+		frappe.db.rollback()
 
 	def test_every_eta_result_field_exists(self):
 		for doctype, fields in invoice_lock.ETA_RESULT_FIELDS.items():
