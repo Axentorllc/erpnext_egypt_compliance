@@ -76,6 +76,13 @@ def autofetch_eta_status(company):
 	connector = get_company_eta_connector(company, throw_if_no_connector=False)
 	if not connector:
 		return
+	for docname in get_invoices_awaiting_eta(company):
+		update_eta_docstatus(connector,docname)
+	# Background job — explicit commit so status updates are visible immediately after the run.
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
+
+
+def get_invoices_awaiting_eta(company):
 	# e-receipts also fill eta_status/eta_uuid, but /documents/{uuid} only knows e-invoices.
 	# A receipt's ETA Log has a POS profile; an e-invoice's has none.
 	log, row, invoice = frappe.qb.DocType("ETA Log"), frappe.qb.DocType("ETA Log Documents"), frappe.qb.DocType("Sales Invoice")
@@ -86,16 +93,13 @@ def autofetch_eta_status(company):
 		.select(row.reference_document)
 		.where((row.reference_doctype == "Sales Invoice") & row.reference_document.isnotnull() & (log.pos_profile != ""))
 	)
-	docs = (
+	return (
 		frappe.qb.from_(invoice)
 		.select(invoice.name)
 		.where((invoice.company == company) & (invoice.eta_status == "Submitted") & invoice.name.notin(receipts))
 		.run(pluck=True)
 	)
-	for docname in docs:
-		update_eta_docstatus(connector,docname)
-	# Background job — explicit commit so status updates are visible immediately after the run.
-	frappe.db.commit()  # nosemgrep: frappe-manual-commit
+
 
 def update_eta_docstatus(connector, docname):
         headers = connector.get_headers()

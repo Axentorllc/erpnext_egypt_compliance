@@ -52,6 +52,23 @@ def fetch_eta_status(docname):
     return update_eta_docstatus(connector, docname)
     
 
+def get_invoices_to_submit(company, limit):
+    return frappe.get_all(
+        "Sales Invoice",
+        filters=[
+            ["company", "=", company],
+            ["eta_signature", "!=", ""],
+            ["docstatus", "=", 1],
+            ["eta_status", "=", ""],
+            ["eta_submission_id", "=", ""],
+            ["posting_date", "=", nowdate()],  # ✅ only today's invoices
+        ],
+        pluck="name",
+        limit=limit,
+        order_by="creation",  # v16 default list sort flipped modified->creation; submit oldest-first explicitly
+    )
+
+
 def get_batch_invoices(company):
     try:
         
@@ -64,20 +81,7 @@ def get_batch_invoices(company):
             return
 
         batch_size=connector.eta_batch_size or 10
-        docs = frappe.get_all(
-            "Sales Invoice",
-            filters=[
-                ["company", "=", company],
-                ["eta_signature", "!=", ""],
-                ["docstatus", "=", 1],
-                ["eta_status", "=", ""],
-                ["eta_submission_id", "=", ""],
-                ["posting_date", "=", nowdate()],  # ✅ only today's invoices
-            ],
-            pluck="name",
-            limit=batch_size,
-            order_by="creation",  # v16 default list sort flipped modified->creation; submit oldest-first explicitly
-        )
+        docs = get_invoices_to_submit(company, batch_size)
 
         for docname in docs:
             submit_inv = True
