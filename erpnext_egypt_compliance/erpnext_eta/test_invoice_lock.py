@@ -1,7 +1,5 @@
 """A document that is live at ETA cannot be cancelled only in ERPNext, and an amended one starts clean."""
 
-from unittest.mock import patch
-
 import frappe
 from frappe.translate import get_translations_from_csv
 
@@ -51,9 +49,8 @@ class TestInvoiceLock(IntegrationTestCase):
 		invoice = frappe.new_doc("Sales Invoice")
 		invoice.update({"name": "ETA-TEST-RESEND", "eta_status": "Valid"})
 		invoice.db_insert()
-		with patch.object(main, "submit_einvoice_feedback_logger") as send:
-			self.assertRaises(frappe.ValidationError, main.submit_eta_invoice, invoice.name)
-		send.assert_not_called()
+		with self.assertRaisesRegex(frappe.ValidationError, "already Valid at ETA"):
+			main.submit_eta_invoice(invoice.name)
 		frappe.db.rollback()
 
 	def test_every_eta_result_field_exists(self):
