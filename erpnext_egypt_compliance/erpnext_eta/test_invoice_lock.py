@@ -1,0 +1,64 @@
+"""A document that is live at ETA cannot be cancelled only in ERPNext, and an amended one starts clean."""
+
+import frappe
+from frappe.translate import get_translations_from_csv
+
+try:
+	from frappe.tests import IntegrationTestCase  # Frappe 16
+except ImportError:  # Frappe 15
+	from frappe.tests.utils import FrappeTestCase as IntegrationTestCase
+
+from erpnext_egypt_compliance.erpnext_eta import invoice_lock
+
+STATUS_FIELD = {"Sales Invoice": "eta_status", "POS Invoice": "custom_eta_status"}
+
+
+class TestInvoiceLock(IntegrationTestCase):
+	def test_cancel_is_blocked_only_while_live_at_eta(self):
+		for doctype, field in STATUS_FIELD.items():
+			for status, blocked in {
+				"Submitted": True,
+				"Valid": True,
+				"Invalid": False,
+				"Rejected": False,
+				"Cancelled": False,
+				None: False,
+			}.items():
+				with self.subTest(doctype=doctype, status=status):
+					doc = frappe.new_doc(doctype).update({"name": "ETA-TEST", field: status})
+					# run_method goes through hooks.py, as a real cancel does
+					if blocked:
+						self.assertRaises(frappe.ValidationError, self.run_app_hook, doc, "before_cancel")
+					else:
+						self.run_app_hook(doc, "before_cancel")
+
+	def test_amended_document_drops_the_old_eta_result(self):
+		for doctype, fields in invoice_lock.ETA_RESULT_FIELDS.items():
+			with self.subTest(doctype=doctype):
+				old = {field: "old" for field in fields}
+				amended = frappe.new_doc(doctype).update({"amended_from": "ETA-TEST", **old})
+				self.run_app_hook(amended, "before_insert")
+				self.assertFalse([f for f in fields if amended.get(f)])
+
+				not_amended = frappe.new_doc(doctype).update(old)
+				self.run_app_hook(not_amended, "before_insert")
+				self.assertEqual({f: not_amended.get(f) for f in fields}, old)
+
+	def test_every_eta_result_field_exists(self):
+		for doctype, fields in invoice_lock.ETA_RESULT_FIELDS.items():
+			self.assertFalse([f for f in fields if not frappe.get_meta(doctype).has_field(f)])
+
+	def test_messages_have_an_arabic_translation(self):
+		arabic = get_translations_from_csv("ar", "erpnext_egypt_compliance")
+		for doctype, field in STATUS_FIELD.items():
+			doc = frappe.new_doc(doctype).update({"name": "ETA-TEST", field: "Valid"})
+			with self.assertRaises(frappe.ValidationError) as blocked:
+				invoice_lock.block_cancel_if_live_at_eta(doc)
+			sources = [s.format(frappe.bold("ETA-TEST"), frappe.bold("Valid")) for s in arabic]
+			self.assertIn(str(blocked.exception), sources)
+
+	@staticmethod
+	def run_app_hook(doc, event):
+		hooks = frappe.get_hooks("doc_events", app_name="erpnext_egypt_compliance")
+		method = hooks[doc.doctype][event]
+		frappe.get_attr(method[0] if isinstance(method, list) else method)(doc, event)
