@@ -113,11 +113,14 @@ def autosubmit_eta_batch_process():
 
 
 def autosubmit_eta_live_submission(docname, connector):
+    # the signer can send the same signature twice
+    if frappe.db.get_value("Sales Invoice", docname, "eta_status") in LIVE_AT_ETA:
+        return
     inv = get_invoice_asjson(docname, as_dict=True)
     submit_einvoice_background_logger(inv, connector, submitted_by="Agent")
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])  # a GET would send it, then roll back what ETA answered
 def submit_eta_invoice(docname: str, submission_reason: str | None = None):
     frappe.has_permission("Sales Invoice", "submit", doc=docname, throw=True)
     status = frappe.db.get_value("Sales Invoice", docname, "eta_status")
