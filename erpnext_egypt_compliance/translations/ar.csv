@@ -11,7 +11,7 @@ Invalid Invoices,فواتير غير صالحة
 Rejected Invoices,فواتير مرفوضة
 Failed Submissions (Last 30 Days),عمليات إرسال فاشلة (آخر 30 يومًا)
 Value Not Accepted,قيمة الفواتير غير المقبولة
-Submitted Invoices,فواتير مُرسلة
+Submitted Invoices,فواتير مسجلة
 Valid Invoices,فواتير صالحة
 ETA Integration Insights,الفواتير حسب الحالة لدى مصلحة الضرائب
 Item Coding,تكويد الأصناف
@@ -27,3 +27,4 @@ ETA Tax Type,نوع الضريبة لدى المصلحة
 ETA Activity Code,كود النشاط الضريبي
 ETA UOM,وحدة القياس لدى المصلحة
 ETA Sales Invoices Status,حالة فواتير المبيعات لدى المصلحة
+ETA accepted these documents in a later submission,قبلت مصلحة الضرائب هذه المستندات في عملية إرسال لاحقة
