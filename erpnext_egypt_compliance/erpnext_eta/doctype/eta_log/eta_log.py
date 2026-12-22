@@ -13,8 +13,9 @@ from erpnext_egypt_compliance.erpnext_eta.einvoice_submitter import EInvoiceSubm
 
 class ETALog(Document):
     def before_insert(self):
-        # one submission goes through one company's connector, so any document gives the company
-        if not self.company and self.documents:
+        # One submission goes through one company's connector, so any document gives the company.
+        # Always overwrite: Frappe has already filled in the user's default company by now.
+        if self.documents:
             row = self.documents[0]
             self.company = frappe.db.get_value(row.reference_doctype, row.reference_document, "company")
 
@@ -44,7 +45,15 @@ class ETALog(Document):
         self.submission_status = submission_status
         self.process_documents(eta_response)
         self.save(ignore_permissions=True)
-        self.resolve_earlier_failures()
+        if eta_response.get("acceptedDocuments"):
+            # After the commit, in its own job: an error here must never undo what ETA answered
+            frappe.enqueue_doc(
+                self.doctype,
+                self.name,
+                "resolve_earlier_failures",
+                enqueue_after_commit=True,
+                now=frappe.in_test,
+            )
 
     def _handle_error_response(self, eta_response):
         self.status_code = eta_response.get("status_code", None)

@@ -22,6 +22,7 @@ class TestETALogCompany(IntegrationTestCase):
 	def tearDown(self):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
+		frappe.clear_cache(user="Administrator")  # a test may have set a default company
 
 	def make_invoice(self, company=OURS):
 		doc = frappe.new_doc("Sales Invoice")
@@ -72,6 +73,11 @@ class TestETALogCompany(IntegrationTestCase):
 			self.assertFalse(frappe.has_permission("ETA Log", "read", other))
 		self.assertIn(ours, names)
 		self.assertNotIn(other, names)
+
+	def test_the_company_comes_from_the_invoice_not_from_the_default_company(self):
+		frappe.defaults.set_user_default("company", OTHER)
+		self.assertEqual(frappe.new_doc("ETA Log").company, OTHER)
+		self.assertEqual(frappe.db.get_value("ETA Log", self.submit(self.make_invoice(OURS)), "company"), OURS)
 
 	def test_patch_fills_the_company_of_old_logs(self):
 		log = self.submit(self.make_invoice())
