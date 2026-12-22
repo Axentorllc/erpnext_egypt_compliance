@@ -3,6 +3,9 @@
 
 frappe.ui.form.on("ETA Log", {
 	refresh(frm) {
+		// The actions below write statuses, so they need write access
+		if (!frm.has_perm("write")) return;
+
 		const { submission_id, pos_profile } = frm.doc;
 		
 		// Buttons related to eReceipt		

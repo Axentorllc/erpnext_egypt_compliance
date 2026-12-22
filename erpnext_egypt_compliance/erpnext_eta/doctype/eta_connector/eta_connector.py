@@ -3,10 +3,7 @@
 
 import frappe
 from frappe.model.document import Document
-import requests
-import json
 from datetime import datetime
-from erpnext_egypt_compliance.erpnext_eta.legacy_einvoice import get_eta_inv_datetime_diff
 from erpnext_egypt_compliance.erpnext_eta.doctype.eta_pos_connector.eta_pos_connector import ETASession
 
 
@@ -75,12 +72,16 @@ class ETAConnector(Document):
         if response.status_code == 200:
             eta_response = response.json()
             if eta_response.get("access_token"):
-                self.access_token = eta_response.get("access_token")
-                self.expires_in = frappe.utils.add_to_date(datetime.now(), seconds=eta_response.get("expires_in"))
-                self.save()
+                self.store_token(eta_response)
                 # Persist the refreshed token immediately so concurrent requests reuse it instead of hitting the IDP again.
                 frappe.db.commit()  # nosemgrep: frappe-manual-commit
                 return eta_response.get("access_token")
+
+    def store_token(self, eta_response):
+        self.access_token = eta_response.get("access_token")
+        self.expires_in = frappe.utils.add_to_date(datetime.now(), seconds=eta_response.get("expires_in"))
+        # the user who submits an invoice need not have rights on ETA Connector
+        self.save(ignore_permissions=True)
 
     def get_headers(self):
         return {
@@ -92,7 +93,7 @@ class ETAConnector(Document):
     def get_document_type(self, doc_id=""):
         headers = self.get_headers()
         _path = self.DOCUMENT_TYPES + f"/{doc_id}"
-        eta_response = self.session.get(_path, headers=headers)
+        return self.session.get(_path, headers=headers)
 
 
     def gracefully_autofetch_eta_status(self):

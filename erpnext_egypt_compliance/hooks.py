@@ -9,6 +9,9 @@ app_color = "grey"
 app_email = "apps@axentor.co"
 app_license = "CC"
 
+# "egypt-flag", used by the EG Compliance rail entry, menu and workspace
+app_include_icons = "/assets/erpnext_egypt_compliance/icons/icons.svg"
+
 
 doctype_js = {
     "Sales Invoice": "erpnext_eta/public/js/sales_invoice.js",
@@ -19,7 +22,17 @@ doctype_js = {
 
 doc_events = {
     "Sales Invoice": {
+        "before_insert": "erpnext_egypt_compliance.erpnext_eta.invoice_lock.clear_eta_result_on_amend",
         "before_submit": "erpnext_egypt_compliance.erpnext_eta.pre_validation.validate_eta_before_submit",
+        "before_cancel": "erpnext_egypt_compliance.erpnext_eta.invoice_lock.block_cancel_if_live_at_eta",
+        # before_cancel is skipped under ignore_validate, which cancelling a POS Closing Entry sets
+        "on_cancel": "erpnext_egypt_compliance.erpnext_eta.invoice_lock.block_cancel_if_live_at_eta",
+    },
+    "POS Invoice": {
+        "before_insert": "erpnext_egypt_compliance.erpnext_eta.invoice_lock.clear_eta_result_on_amend",
+        "before_cancel": "erpnext_egypt_compliance.erpnext_eta.invoice_lock.block_cancel_if_live_at_eta",
+        # before_cancel is skipped under ignore_validate, which cancelling a POS Closing Entry sets
+        "on_cancel": "erpnext_egypt_compliance.erpnext_eta.invoice_lock.block_cancel_if_live_at_eta",
     },
     "UOM": {
         "before_insert": "erpnext_egypt_compliance.erpnext_eta.uom_mapping.set_default_eta_uom",
