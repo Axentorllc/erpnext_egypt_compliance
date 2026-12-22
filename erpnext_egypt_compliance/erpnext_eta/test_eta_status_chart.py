@@ -18,8 +18,10 @@ class TestETAStatusChart(IntegrationTestCase):
 			self.make_invoice(COMPANY, status)
 		self.make_invoice(COMPANY, "Valid", docstatus=0)
 		self.make_invoice(OTHER, "Rejected")
+		for status, docstatus in (("Cancelled", 1), ("Cancelled", 2), ("Valid", 2)):
+			self.make_invoice(COMPANY, status, docstatus)
 
-		self.assertEqual(get({"company": COMPANY})["datasets"][0]["values"], [1, 0, 2, 0, 0])
+		self.assertEqual(get({"company": COMPANY})["datasets"][0]["values"], [1, 0, 2, 0, 2])
 
 	def test_no_invoices_is_an_empty_chart(self):
 		self.assertEqual(get({"company": "ETA Chart Nothing"})["labels"], [])

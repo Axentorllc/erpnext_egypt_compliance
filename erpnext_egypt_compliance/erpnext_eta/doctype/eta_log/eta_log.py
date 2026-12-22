@@ -89,6 +89,7 @@ class ETALog(Document):
 
     @frappe.whitelist()
     def get_submission_status(self):
+        self.check_permission("write")  # Frappe only checks read before calling this
         # TODO: Need to Migrate to EReceiptSubmitter
         connector = frappe.get_doc("ETA POS Connector", self.pos_profile)
         submitter = EReceiptSubmitter(connector)
@@ -126,6 +127,7 @@ class ETALog(Document):
 
     @frappe.whitelist()
     def update_receipts_status(self):
+        self.check_permission("write")  # Frappe only checks read before calling this
         # TODO: Need to Migrate to EReceiptSubmitter
         connector = frappe.get_doc("ETA POS Connector", self.pos_profile)
         submitter = EReceiptSubmitter(connector)
@@ -141,6 +143,7 @@ class ETALog(Document):
 
     @frappe.whitelist()
     def update_documents_status(self):
+        self.check_permission("write")  # Frappe only checks read before calling this
         try:
             # Check and update document statuses from ETA submission details
             if not self.submission_id:
