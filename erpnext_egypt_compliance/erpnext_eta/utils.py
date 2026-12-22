@@ -2,7 +2,6 @@ from datetime import datetime, timedelta
 import pytz
 
 import frappe
-import requests
 import json
 
 
@@ -169,7 +168,7 @@ def parse_error_details(error_object):
 		target = detail.get("target", "N/A")
 		property_path = detail.get("propertyPath", "N/A")
 		
-		error_msg += f"\nDetail:\n"
+		error_msg += "\nDetail:\n"
 		error_msg += f"  Code: {code}\n"
 		error_msg += f"  Message: {message}\n"
 		error_msg += f"  Target: {target}\n"
@@ -328,7 +327,7 @@ def send_not_submitted_invoice_notification(invoices, company=None, notification
 		eta_managers=get_eta_mangers()
 		
 		if not eta_managers:
-			frappe.log_error(f"No email found for ETA Managers")
+			frappe.log_error("No email found for ETA Managers")
 			return
 		
 		# Prepare email content
@@ -403,7 +402,7 @@ def send_unsigned_invoice_notification(invoices):
 			return
 		
 		# Prepare email content
-		subject = f"Urgent: Invoices requires ETA signature"
+		subject = "Urgent: Invoices requires ETA signature"
 		
 		# Build the invoice table
 		invoice_rows = ""

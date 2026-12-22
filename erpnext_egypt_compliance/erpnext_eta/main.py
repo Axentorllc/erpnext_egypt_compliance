@@ -1,5 +1,3 @@
-import json
-
 import frappe
 from frappe import _
 from erpnext_egypt_compliance.erpnext_eta.einvoice_schema import get_invoice_asjson
