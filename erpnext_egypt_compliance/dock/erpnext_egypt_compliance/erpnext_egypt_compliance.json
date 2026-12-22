@@ -1,0 +1,24 @@
+{
+ "app": "erpnext_egypt_compliance",
+ "creation": "2026-12-22 12:00:00.000000",
+ "docstatus": 0,
+ "doctype": "Dock",
+ "idx": 0,
+ "items": [
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "egypt-flag",
+   "link_to": "EG Compliance",
+   "link_type": "Sidebar",
+   "title": "EG Compliance"
+  }
+ ],
+ "modified": "2026-12-22 21:00:00.000000",
+ "modified_by": "Administrator",
+ "mount_on": "erpnext",
+ "name": "erpnext_egypt_compliance",
+ "owner": "Administrator",
+ "standard": 1,
+ "user": ""
+}

@@ -9,6 +9,9 @@ app_color = "grey"
 app_email = "apps@axentor.co"
 app_license = "CC"
 
+# "egypt-flag", used by the EG Compliance rail entry, menu and workspace
+app_include_icons = "/assets/erpnext_egypt_compliance/icons/icons.svg"
+
 
 doctype_js = {
     "Sales Invoice": "erpnext_eta/public/js/sales_invoice.js",
