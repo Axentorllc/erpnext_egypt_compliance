@@ -2,20 +2,20 @@
  "based_on": "",
  "chart_name": "ETA Integration Statistics",
  "chart_type": "Group By",
+ "color": "#2490EF",
  "creation": "2025-01-14 14:14:28.209999",
- "custom_options": "{\"colors\": [\"#4CAF50\", \"#2196F3\", \"#FF5722\", \"#F44336\", \"#9E9E9E\"]}",
+ "custom_options": "",
  "docstatus": 0,
  "doctype": "Dashboard Chart",
  "document_type": "Sales Invoice",
- "dynamic_filters_json": "[]",
- "filters_json": "[[\"Sales Invoice\",\"eta_status\",\"is\",\"set\",false]]",
+ "dynamic_filters_json": "[[\"Sales Invoice\", \"company\", \"=\", \"frappe.defaults.get_user_default(\\\"Company\\\")\"]]",
+ "filters_json": "[[\"Sales Invoice\", \"eta_status\", \"is\", \"set\", false], [\"Sales Invoice\", \"docstatus\", \"=\", \"1\", false]]",
  "group_by_based_on": "eta_status",
  "group_by_type": "Count",
  "idx": 0,
  "is_public": 0,
  "is_standard": 1,
- "last_synced_on": "2025-01-14 14:15:58.381884",
- "modified": "2025-01-14 14:18:32.445973",
+ "modified": "2026-12-22 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "ERPNext ETA",
  "name": "ETA Integration Statistics",
@@ -27,6 +27,12 @@
    "role": "Accounts Manager"
   },
   {
+   "role": "Accounts User"
+  },
+  {
+   "role": "ETA Manager"
+  },
+  {
    "role": "Sales Manager"
   }
  ],
@@ -34,7 +40,7 @@
  "time_interval": "Yearly",
  "timeseries": 0,
  "timespan": "Last Year",
- "type": "Donut",
+ "type": "Bar",
  "use_report_chart": 0,
  "value_based_on": "",
  "y_axis": []

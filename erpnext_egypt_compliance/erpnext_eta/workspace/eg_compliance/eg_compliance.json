@@ -5,7 +5,7 @@
    "label": "ETA Integration Insights"
   }
  ],
- "content": "[{\"id\":\"Td8HGfv4D_\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\">EG Compliance</span>\",\"col\":12}},{\"id\":\"8VdlD3BoNU\",\"type\":\"chart\",\"data\":{\"chart_name\":\"ETA Integration Insights\",\"col\":12}},{\"id\":\"l8t_-lTcd2\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Submitted Invoices\",\"col\":3}},{\"id\":\"C0C3uSilro\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Valid Invoices\",\"col\":3}},{\"id\":\"OusvlX0MEy\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Invalid Invoices\",\"col\":3}},{\"id\":\"FtZg94ss1H\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Rejected Invoices\",\"col\":3}},{\"id\":\"fTudJ-WWYx\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Cancelled\",\"col\":3}},{\"id\":\"qMSSmcYqit\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"r7lPmH0Ek_\",\"type\":\"card\",\"data\":{\"card_name\":\"Transactions\",\"col\":4}},{\"id\":\"fUdWgCXJf_\",\"type\":\"card\",\"data\":{\"card_name\":\"Integration Log\",\"col\":4}},{\"id\":\"jhlsSCmiT0\",\"type\":\"card\",\"data\":{\"card_name\":\"ETA Connector\",\"col\":4}},{\"id\":\"aa1PC49IZA\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"qILrz2wL1u\",\"type\":\"card\",\"data\":{\"card_name\":\"Master Data\",\"col\":4}},{\"id\":\"889CLF6TO9\",\"type\":\"card\",\"data\":{\"card_name\":\"ETA Item Codes\",\"col\":4}},{\"id\":\"3yZP_zGJJb\",\"type\":\"card\",\"data\":{\"card_name\":\"ETA Master Data\",\"col\":4}},{\"id\":\"Ik0VbaVxKz\",\"type\":\"card\",\"data\":{\"card_name\":\"Reports\",\"col\":4}},{\"id\":\"3kC26YzjaO\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"gpvSR3Fe7-\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Support Tickets\",\"col\":4}},{\"id\":\"VR5-Z7Mdg1\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Documentation\",\"col\":4}},{\"id\":\"zQDppRgA2p\",\"type\":\"spacer\",\"data\":{\"col\":12}}]",
+ "content": "[{\"id\": \"egc0000001\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\">Needs Action</span>\", \"col\": 12}}, {\"id\": \"egc0000002\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Not Signed (Last 30 Days)\", \"col\": 4}}, {\"id\": \"egc0000003\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Signed Not Accepted\", \"col\": 4}}, {\"id\": \"egc0000004\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Invalid Invoices\", \"col\": 4}}, {\"id\": \"egc0000005\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Rejected Invoices\", \"col\": 4}}, {\"id\": \"egc0000006\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Failed Submissions (Last 30 Days)\", \"col\": 4}}, {\"id\": \"egc0000007\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"egc0000008\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\">Status at ETA</span>\", \"col\": 12}}, {\"id\": \"egc0000009\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Submitted Invoices\", \"col\": 4}}, {\"id\": \"egc0000010\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Valid Invoices\", \"col\": 4}}, {\"id\": \"egc0000011\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Cancelled\", \"col\": 4}}, {\"id\": \"egc0000012\", \"type\": \"chart\", \"data\": {\"chart_name\": \"ETA Integration Insights\", \"col\": 12}}, {\"id\": \"egc0000013\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"r7lPmH0Ek_\", \"type\": \"card\", \"data\": {\"card_name\": \"Transactions\", \"col\": 4}}, {\"id\": \"fUdWgCXJf_\", \"type\": \"card\", \"data\": {\"card_name\": \"Integration Log\", \"col\": 4}}, {\"id\": \"jhlsSCmiT0\", \"type\": \"card\", \"data\": {\"card_name\": \"ETA Connector\", \"col\": 4}}, {\"id\": \"qILrz2wL1u\", \"type\": \"card\", \"data\": {\"card_name\": \"Master Data\", \"col\": 4}}, {\"id\": \"889CLF6TO9\", \"type\": \"card\", \"data\": {\"card_name\": \"ETA Item Codes\", \"col\": 4}}, {\"id\": \"3yZP_zGJJb\", \"type\": \"card\", \"data\": {\"card_name\": \"ETA Master Data\", \"col\": 4}}, {\"id\": \"Ik0VbaVxKz\", \"type\": \"card\", \"data\": {\"card_name\": \"Reports\", \"col\": 4}}, {\"id\": \"egc0000014\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"gpvSR3Fe7-\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Support Tickets\", \"col\": 4}}, {\"id\": \"VR5-Z7Mdg1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Documentation\", \"col\": 4}}]",
  "creation": "2025-01-14 13:47:28.154035",
  "custom_blocks": [],
  "docstatus": 0,
@@ -168,7 +168,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Master Data",
-   "link_count": 4,
+   "link_count": 5,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -179,6 +179,16 @@
    "label": "Company",
    "link_count": 0,
    "link_to": "Company",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Branch",
+   "link_count": 0,
+   "link_to": "Branch",
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"
@@ -253,11 +263,31 @@
    "type": "Link"
   }
  ],
- "modified": "2025-05-04 14:59:38.264262",
+ "modified": "2026-12-22 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ERPNext ETA",
  "name": "EG Compliance",
  "number_cards": [
+  {
+   "label": "Not Signed (Last 30 Days)",
+   "number_card_name": "ETA Not Signed"
+  },
+  {
+   "label": "Signed Not Accepted",
+   "number_card_name": "ETA Signed Not Accepted"
+  },
+  {
+   "label": "Invalid Invoices",
+   "number_card_name": "Invalid Invoices"
+  },
+  {
+   "label": "Rejected Invoices",
+   "number_card_name": "Rejected Invoices"
+  },
+  {
+   "label": "Failed Submissions (Last 30 Days)",
+   "number_card_name": "ETA Failed Submissions"
+  },
   {
    "label": "Submitted Invoices",
    "number_card_name": "Submitted Invoices"
@@ -267,16 +297,8 @@
    "number_card_name": "Valid Invoices"
   },
   {
-   "label": "Rejected Invoices",
-   "number_card_name": "Rejected Invoices"
-  },
-  {
    "label": "Cancelled",
    "number_card_name": "Cancelled Invoices"
-  },
-  {
-   "label": "Invalid Invoices",
-   "number_card_name": "Invalid Invoices"
   }
  ],
  "owner": "Administrator",
