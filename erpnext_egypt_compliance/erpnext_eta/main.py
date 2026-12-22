@@ -1,5 +1,3 @@
-import json
-
 import frappe
 from frappe import _
 from erpnext_egypt_compliance.erpnext_eta.einvoice_schema import get_invoice_asjson
@@ -52,29 +50,36 @@ def fetch_eta_status(docname):
     return update_eta_docstatus(connector, docname)
     
 
+def get_invoices_to_submit(company, limit):
+    return frappe.get_all(
+        "Sales Invoice",
+        filters=[
+            ["company", "=", company],
+            ["eta_signature", "!=", ""],
+            ["docstatus", "=", 1],
+            ["eta_status", "=", ""],
+            ["eta_submission_id", "=", ""],
+            ["posting_date", "=", nowdate()],  # ✅ only today's invoices
+        ],
+        pluck="name",
+        limit=limit,
+        order_by="creation",  # v16 default list sort flipped modified->creation; submit oldest-first explicitly
+    )
+
+
 def get_batch_invoices(company):
     try:
         
         einvoices=[]
-        connector = get_company_eta_connector(company)
-        
+        connector = get_company_eta_connector(company, throw_if_no_connector=False)
+        if not connector:
+            return
+
         if connector.submission_mode=="Manual":
             return
 
         batch_size=connector.eta_batch_size or 10
-        docs = frappe.get_all(
-            "Sales Invoice",
-            filters=[
-                ["eta_signature", "!=", ""],
-                ["docstatus", "=", 1],
-                ["eta_status", "=", ""],
-                ["eta_submission_id", "=", ""],
-                ["posting_date", "=", nowdate()],  # ✅ only today's invoices
-            ],
-            pluck="name",
-            limit=batch_size,
-            order_by="creation",  # v16 default list sort flipped modified->creation; submit oldest-first explicitly
-        )
+        docs = get_invoices_to_submit(company, batch_size)
 
         for docname in docs:
             submit_inv = True
@@ -98,18 +103,17 @@ def get_batch_invoices(company):
         submit_einvoice_background_logger(einvoices, connector , submitted_by="Agent")
                
                  
-    except Exception as e:
-        frappe.log_error("Auto Submission Error", f"Failed to submit e-invoice  {0}").format(str(e))
-        
+    except Exception:
+        frappe.log_error(title=f"ETA auto submission failed for {company}"[:140], message=frappe.get_traceback())
 
 def autosubmit_eta_batch_process():
     
     companies = frappe.get_all("Company", pluck="name")
     for company in companies:
-        try:
-            get_batch_invoices(company)
-        except Exception as e:
-            frappe.log_error("Auto Submission Error").format(str(e))
+        # get_batch_invoices logs its own errors, so one company never stops the others
+        get_batch_invoices(company)
+        # Keep what ETA answered for this company, whatever happens to the next one.
+        frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 
 def autosubmit_eta_live_submission(docname, connector):

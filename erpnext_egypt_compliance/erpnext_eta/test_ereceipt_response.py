@@ -113,15 +113,14 @@ class TestEReceiptResponse(BASE):
         for doctype, field in (("POS Invoice", "custom_eta_status"), ("Sales Invoice", "eta_status")):
             docname = make_row(doctype, f"ETA-TEST-SENT-{field}")
             frappe.db.set_value(doctype, docname, field, "Valid")
-            with patch("erpnext_egypt_compliance.erpnext_eta.ereceipt_schema.build_erceipt_json") as build:
-                self.assertRaises(frappe.ValidationError, submit_ereceipt, docname, None, doctype)
-            build.assert_not_called()
+            with self.assertRaisesRegex(frappe.ValidationError, "already at ETA"):
+                submit_ereceipt(docname, None, doctype)
 
     def test_hourly_status_fetch_skips_sales_invoice_receipts(self):
         receipt = make_row("Sales Invoice", "ETA-TEST-FETCH-RCPT")
         einvoice = make_row("Sales Invoice", "ETA-TEST-FETCH-EINV")
         for docname, pos_profile in ((receipt, "ETA-TEST-POS"), (einvoice, None)):
-            frappe.db.set_value("Sales Invoice", docname, "eta_status", "Submitted")
+            frappe.db.set_value("Sales Invoice", docname, {"eta_status": "Submitted", "company": "any company"})
             frappe.get_doc(
                 {
                     "doctype": "ETA Log",
@@ -131,14 +130,7 @@ class TestEReceiptResponse(BASE):
                 }
             ).insert(ignore_links=True)
 
-        with (
-            patch.object(utils, "get_company_eta_connector"),
-            patch.object(utils, "update_eta_docstatus") as fetch,
-            patch.object(frappe.db, "commit"),
-        ):
-            utils.autofetch_eta_status("any company")
-
-        polled = {call.args[1] for call in fetch.call_args_list}
+        polled = utils.get_invoices_awaiting_eta("any company")
         self.assertIn(einvoice, polled)
         self.assertNotIn(receipt, polled)
 
