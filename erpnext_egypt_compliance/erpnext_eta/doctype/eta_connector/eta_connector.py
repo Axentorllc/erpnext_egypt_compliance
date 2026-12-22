@@ -3,10 +3,7 @@
 
 import frappe
 from frappe.model.document import Document
-import requests
-import json
 from datetime import datetime
-from erpnext_egypt_compliance.erpnext_eta.legacy_einvoice import get_eta_inv_datetime_diff
 from erpnext_egypt_compliance.erpnext_eta.doctype.eta_pos_connector.eta_pos_connector import ETASession
 
 
@@ -96,7 +93,7 @@ class ETAConnector(Document):
     def get_document_type(self, doc_id=""):
         headers = self.get_headers()
         _path = self.DOCUMENT_TYPES + f"/{doc_id}"
-        eta_response = self.session.get(_path, headers=headers)
+        return self.session.get(_path, headers=headers)
 
 
     def gracefully_autofetch_eta_status(self):
