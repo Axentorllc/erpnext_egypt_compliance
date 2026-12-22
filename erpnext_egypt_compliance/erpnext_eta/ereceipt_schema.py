@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, validator
 from erpnext_egypt_compliance.erpnext_eta.utils import (
     eta_datetime_issued_format,
     get_company_eta_connector,
+    get_item_tax_amount,
     get_item_tax_rate,
 )
 from frappe import _
@@ -84,45 +85,14 @@ class SingleExtraReceiptDiscountData(BaseModel):
 class SingleTaxableItems(BaseModel):
     taxType: str = Field(..., description="Tax type.")
     amount: float = Field(default=0.0)
-    subType: str = Field(default="", description="Sub type.")
+    subType: str = Field(..., description="Sub type.")
     rate: float = Field(..., ge=0, le=100)
 
     @validator("taxType")
     def validate_tax_types(cls, value, values):
-        allowed_taxable_types = [
-            "T1",
-            "T2",
-            "T3",
-            "T4",
-            "T5",
-            "T6",
-            "T7",
-            "T8",
-            "T9",
-            "T10",
-            "T11",
-            "T12",
-        ]
+        allowed_taxable_types = [f"T{number}" for number in range(1, 21)]
         if value not in allowed_taxable_types:
             raise ValueError(f"Invalid tax type. Allowed types are {allowed_taxable_types}")
-        return value
-
-    @validator("subType")
-    def validate_sub_types(cls, value, values):
-        allowed_sub_types = [
-            "V001",
-            "V002",
-            "V003",
-            "V004",
-            "V005",
-            "V006",
-            "V007",
-            "V008",
-            "V009",
-            "V010",
-        ]
-        if value not in allowed_sub_types:
-            raise ValueError(f"Invalid sub type. Allowed types are {allowed_sub_types}")
         return value
 
 
@@ -542,19 +512,15 @@ def get_pos_receipt_buyer() -> ReceiptBuyer:
     return buyer
 
 
-def _calculate_item_total(_item: dict, _net_sale: float, _taxable_items: List[SingleTaxableItems]) -> float:
-    """Get the item total."""
+def _calculate_item_total(_net_sale: float, _taxable_items: List[SingleTaxableItems]) -> float:
+    """Get the item total, as in https://sdk.invoicing.eta.gov.eg/main-calculations/"""
     calculation_parts = [_net_sale]
-    calculation_parts.extend([tax.amount for tax in _taxable_items])
+    calculation_parts.extend([-tax.amount if tax.taxType == "T4" else tax.amount for tax in _taxable_items])
     _item_total = sum(calculation_parts)
     return _eta_round(_item_total)
 
 
-def _get_tax_amount(item_tax_detail: float, net_rate: float, qty: float, _exchange_rate: float) -> float:
-    return _eta_round(item_tax_detail * net_rate * qty * _exchange_rate)
-
-
-def _get_taxable_items(_item: dict) -> List[SingleTaxableItems]:
+def _get_taxable_items(_item: dict, _net_sale: float) -> List[SingleTaxableItems]:
     """Get the item tax data."""
     taxable_items = []
     if POS_INVOICE_RAW_DATA.get("taxes"):
@@ -564,17 +530,17 @@ def _get_taxable_items(_item: dict) -> List[SingleTaxableItems]:
             )
             if rate is None:
                 continue
-            amount = _get_tax_amount(
-                (rate / 100),
-                _item.get("net_rate"),
-                _item.get("qty"),
-                _item.get("_exchange_rate") or 1,
-            )
+            amount = get_item_tax_amount(POS_INVOICE_RAW_DATA, _item.get("name"), tax.get("name"))
+            if amount is None:
+                amount = _net_sale * rate / 100
+            if tax.get("eta_tax_type") == "T4":
+                # ERPNext deducts withholding tax with a negative rate, ETA subtracts a positive amount
+                rate, amount = -rate, -amount
             taxable_items.append(
                 SingleTaxableItems(
-                    taxType="T1",
-                    subType="V001",
-                    amount=amount,
+                    taxType=tax.get("eta_tax_type"),
+                    subType=tax.get("eta_tax_sub_type"),
+                    amount=_eta_round(amount),
                     rate=rate,
                 )
             )
@@ -607,12 +573,8 @@ def _get_item_metrics(_item: dict) -> Dict:
     net_sale = _item.get("net_amount")
     total_sale = net_sale + _item.get("discount_amount")
 
-    # TODO: Hardcoded
-    tax_rate = (_item.get("tax_rate") or 14) / 100
-    item_tax_amount = net_sale * tax_rate
-    item_total = _eta_round(net_sale + item_tax_amount)
-
-    taxable_items = _get_taxable_items(_item)
+    taxable_items = _get_taxable_items(_item, net_sale)
+    item_total = _calculate_item_total(net_sale, taxable_items)
 
     item_unit_type = frappe.get_value("UOM", _item.get("uom"), "eta_uom") or frappe.get_value(
         "ETA Settings", "ETA Settings", "eta_uom"
