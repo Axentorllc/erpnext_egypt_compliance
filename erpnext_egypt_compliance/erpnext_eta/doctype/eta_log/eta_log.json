@@ -6,6 +6,7 @@
  "engine": "InnoDB",
  "field_order": [
   "posting_date",
+  "company",
   "column_break_codv",
   "from_doctype",
   "pos_profile",
@@ -16,6 +17,7 @@
   "documents",
   "submission_summary_section",
   "submission_status",
+  "resolved",
   "submitted_by",
   "submission_reason",
   "submission_summary",
@@ -123,12 +125,29 @@
    "fieldname": "submission_reason",
    "fieldtype": "Small Text",
    "label": "Submission Reason"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "depends_on": "resolved",
+   "description": "ETA accepted these documents in a later submission",
+   "fieldname": "resolved",
+   "fieldtype": "Check",
+   "label": "Resolved",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-22 12:00:00.000000",
+ "modified": "2026-12-22 23:50:00.000000",
  "modified_by": "Administrator",
  "module": "ERPNext ETA",
  "name": "ETA Log",

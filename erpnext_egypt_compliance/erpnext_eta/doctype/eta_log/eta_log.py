@@ -12,6 +12,11 @@ from erpnext_egypt_compliance.erpnext_eta.einvoice_submitter import EInvoiceSubm
 
 
 class ETALog(Document):
+    def before_insert(self):
+        # one submission goes through one company's connector, so any document gives the company
+        if not self.company and self.documents:
+            row = self.documents[0]
+            self.company = frappe.db.get_value(row.reference_doctype, row.reference_document, "company")
 
     def _process_response(self, eta_response):
         if eta_response.get("acceptedDocuments") or eta_response.get("rejectedDocuments"):
@@ -39,6 +44,7 @@ class ETALog(Document):
         self.submission_status = submission_status
         self.process_documents(eta_response)
         self.save(ignore_permissions=True)
+        self.resolve_earlier_failures()
 
     def _handle_error_response(self, eta_response):
         self.status_code = eta_response.get("status_code", None)
@@ -67,6 +73,36 @@ class ETALog(Document):
                     "accepted": False,
                 }
                 child_rows.get(docname, {}).update(fields)
+
+    def resolve_earlier_failures(self):
+        """Mark older failed logs as resolved once ETA has accepted everything they failed to send."""
+        accepted = [row.reference_document for row in self.documents if row.accepted]
+        if not accepted:
+            return
+
+        failed_rows = {"reference_doctype": self.from_doctype, "accepted": 0}
+        parents = frappe.get_all(
+            "ETA Log Documents",
+            filters={**failed_rows, "reference_document": ["in", accepted], "parent": ["!=", self.name]},
+            pluck="parent",
+        )
+        logs = frappe.get_all(
+            "ETA Log",
+            filters={
+                "name": ["in", parents],
+                "submission_status": ["in", ["Failed", "Partially Succeeded"]],
+                "resolved": 0,
+            },
+            pluck="name",
+        )
+        status_field = "eta_status" if self.from_doctype == "Sales Invoice" else "custom_eta_status"
+        for log in logs:
+            documents = frappe.get_all(
+                "ETA Log Documents", filters={**failed_rows, "parent": log}, pluck="reference_document"
+            )
+            statuses = frappe.get_all(self.from_doctype, filters={"name": ["in", documents]}, pluck=status_field)
+            if all(status in ("Submitted", "Valid") for status in statuses):
+                frappe.db.set_value("ETA Log", log, "resolved", 1)
 
     def update_eta_fields(self, doc, docname, eta_response, submission_id, eta_status=None):
         if self.from_doctype == "Sales Invoice":
