@@ -2,3 +2,28 @@
 "{0} is {1} at ETA, so it cannot be cancelled only in ERPNext.<br><br>1. Use ETA > Fetch ETA Status to get the latest status.<br>2. If it is still live, use ETA > Cancel ETA Invoice, then cancel it here.<br>3. If ETA no longer accepts the cancellation, keep it and issue a credit note.",حالة الفاتورة {0} لدى مصلحة الضرائب هي {1}، لذلك لا يمكن إلغاؤها في ERPNext فقط.<br><br>1. استخدم ETA > Fetch ETA Status لتحديث الحالة.<br>2. إذا كانت لا تزال سارية، استخدم ETA > Cancel ETA Invoice ثم ألغِها هنا.<br>3. إذا لم تعد المصلحة تقبل الإلغاء، فأبقِ الفاتورة وأصدر إشعارًا دائنًا.
 Live at ETA,سارية لدى مصلحة الضرائب
 {0} is already {1} at ETA,الفاتورة {0} مسجلة بالفعل لدى مصلحة الضرائب بحالة {1}
+EG Compliance,الالتزام الضريبي المصري
+Needs Action,تحتاج إلى إجراء
+Status at ETA,الحالة لدى مصلحة الضرائب
+Not Signed (Last 30 Days),غير موقّعة (آخر 30 يومًا)
+Signed Not Accepted,موقّعة ولم تُقبل
+Invalid Invoices,فواتير غير صالحة
+Rejected Invoices,فواتير مرفوضة
+Failed Submissions (Last 30 Days),عمليات إرسال فاشلة (آخر 30 يومًا)
+Value Not Accepted,قيمة الفواتير غير المقبولة
+Submitted Invoices,فواتير مُرسلة
+Valid Invoices,فواتير صالحة
+ETA Integration Insights,الفواتير حسب الحالة لدى مصلحة الضرائب
+Item Coding,تكويد الأصناف
+ETA Item Codes,أكواد الأصناف الضريبية
+Integration Log,سجل الربط
+Master Data,البيانات الأساسية
+ETA Master Data,بيانات مصلحة الضرائب الأساسية
+ETA Log,سجل الإرسال للضرائب
+ETA Connector,ربط مصلحة الضرائب
+ETA POS Connector,ربط نقاط البيع بمصلحة الضرائب
+ETA Settings,إعدادات مصلحة الضرائب
+ETA Tax Type,نوع الضريبة لدى المصلحة
+ETA Activity Code,كود النشاط الضريبي
+ETA UOM,وحدة القياس لدى المصلحة
+ETA Sales Invoices Status,حالة فواتير المبيعات لدى المصلحة
