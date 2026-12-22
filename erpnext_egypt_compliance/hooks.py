@@ -18,6 +18,9 @@ doctype_js = {
 }
 
 doc_events = {
+    "Company": {
+        "validate": "erpnext_egypt_compliance.erpnext_eta.company.validate_eta_activity_code",
+    },
     "Sales Invoice": {
         "before_submit": "erpnext_egypt_compliance.erpnext_eta.pre_validation.validate_eta_before_submit",
     },

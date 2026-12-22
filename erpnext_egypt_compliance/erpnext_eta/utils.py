@@ -51,7 +51,7 @@ def eta_round(_value: float, decimal: int = 5) -> float:
 
 # --- eta_helper.py ---
 def get_company_eta_connector(company, throw_if_no_connector=True):
-	connector = frappe.get_list(
+	connector = frappe.get_all(
 		"ETA Connector",
 		filters={"company": company, "is_default": 1},
 		fields=["name"],
@@ -61,7 +61,7 @@ def get_company_eta_connector(company, throw_if_no_connector=True):
 		return frappe.get_doc("ETA Connector", connector[0].name)
 	elif throw_if_no_connector:
 		frappe.throw("No Default Connector Set.")
-	connectors = frappe.get_list("ETA Connector", filters={"company": company, "is_default": 1})
+	connectors = frappe.get_all("ETA Connector", filters={"company": company, "is_default": 1})
 	if connectors:
 		connector = frappe.get_doc("ETA Connector", connectors[0]["name"])
 		return connector
