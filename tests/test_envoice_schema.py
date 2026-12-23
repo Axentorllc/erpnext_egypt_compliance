@@ -15,6 +15,38 @@ from erpnext_egypt_compliance.erpnext_eta.einvoice_schema import (
 )
 
 
+@pytest.mark.parametrize(
+    "invoice_data, expected",
+    [
+        ({}, ("I", None)),
+        ({"is_return": 1}, ("C", None)),
+        ({"is_debit_note": 1}, ("D", None)),
+        ({"is_debit_note": 1, "return_against": "INV-001"}, ("D", ["eta-uuid"])),
+    ],
+)
+def test_document_type_and_references(monkeypatch, invoice_data, expected):
+    def get_value(doctype, name, field):
+        assert (doctype, name, field) == ("Sales Invoice", "INV-001", "eta_uuid")
+        return "eta-uuid"
+
+    monkeypatch.setattr(frappe, "get_value", get_value)
+    assert einvoice_schema.get_document_type_and_references(invoice_data) == expected
+
+
+def test_debit_note_requires_eta_uuid_for_linked_invoice(monkeypatch):
+    monkeypatch.setattr(frappe, "get_value", lambda *args: None)
+    monkeypatch.setattr(einvoice_schema, "_", lambda message: message)
+
+    def throw(message):
+        raise frappe.ValidationError(message)
+
+    monkeypatch.setattr(frappe, "throw", throw)
+    with pytest.raises(frappe.ValidationError, match="INV-001 must have an ETA UUID"):
+        einvoice_schema.get_document_type_and_references(
+            {"is_debit_note": 1, "return_against": "INV-001"}
+        )
+
+
 def test_eta_round(db_transaction):
     assert eta_round(1.2345) == 1.23
     assert eta_round(1.2355) == 1.24

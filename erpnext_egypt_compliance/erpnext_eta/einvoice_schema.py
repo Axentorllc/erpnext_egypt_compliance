@@ -301,6 +301,7 @@ class Invoice(BaseModel):
     salesOrderReference: str = Field(default=None)
     salesOrderDescription: str = Field(default=None)
     proformaInvoiceNumber: str = Field(default=None)
+    references: Optional[List[str]] = None
     payment: Payment = Field(default=None)
     delivery: Delivery = Field(default=None)
 
@@ -321,6 +322,24 @@ class Invoice(BaseModel):
         return json.dumps(self.dict(exclude_none=True, exclude_unset=True), **kwargs)
 
 
+def get_document_type_and_references(invoice_data):
+    if invoice_data.get("is_debit_note"):
+        original_invoice = invoice_data.get("return_against")
+        if not original_invoice:
+            return "D", None
+
+        original_uuid = frappe.get_value("Sales Invoice", original_invoice, "eta_uuid")
+        if not original_uuid:
+            frappe.throw(
+                _("Original Sales Invoice {0} must have an ETA UUID before the debit note can be sent.").format(
+                    original_invoice
+                )
+            )
+        return "D", [original_uuid]
+
+    return ("C" if invoice_data.get("is_return") else "I"), None
+
+
 def get_invoice_asjson(docname: str, as_dict: bool=False):
     # Get the raw data from the database
     set_global_raw_data(docname)
@@ -328,7 +347,7 @@ def get_invoice_asjson(docname: str, as_dict: bool=False):
     issuer = get_issuer()
     receiver = get_receiver()
     validate_receiver_compliance(receiver)
-    document_type = "C" if INVOICE_RAW_DATA.get("is_return") else "I"
+    document_type, references = get_document_type_and_references(INVOICE_RAW_DATA)
     document_type_version = "1.0" if INVOICE_RAW_DATA.eta_signature else "0.9"
     date_time_issued = INVOICE_RAW_DATA.get("posting_date")
     taxpayer_activity_code = COMPANY_DATA.get("eta_default_activity_code")
@@ -355,6 +374,7 @@ def get_invoice_asjson(docname: str, as_dict: bool=False):
         issuer=issuer,
         receiver=receiver,
         documentType=document_type,
+        references=references,
         documentTypeVersion=document_type_version,
         dateTimeIssued=date_time_issued,
         taxpayerActivityCode=taxpayer_activity_code,
