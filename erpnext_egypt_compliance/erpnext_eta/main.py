@@ -70,23 +70,23 @@ def get_batch_invoices(company):
                 ["posting_date", "=", nowdate()],  # ✅ only today's invoices
             ],
             pluck="name",
-            limit=batch_size,
         )
 
         for docname in docs:
-            submit_inv = True
-            time_diff = get_eta_inv_datetime_diff(docname)
-            
-            if connector.delay_in_hours > 0:
-                if time_diff < connector.delay_in_hours:
-                    submit_inv = False
+            try:
+                if connector.delay_in_hours > 0 and get_eta_inv_datetime_diff(docname) < connector.delay_in_hours:
+                    continue
 
-            # if connector.enable_eta_grace_period_validation and time_diff > connector.einvoice_submission_grace_period:
-            #     submit_inv = False
+                einvoices.append(get_invoice_asjson(docname, as_dict=True))
+            except Exception:
+                frappe.log_error(
+                    title=f"ETA batch preparation failed for {docname}",
+                    message=frappe.get_traceback(),
+                )
+                continue
 
-            if submit_inv:
-                inv = get_invoice_asjson(docname, as_dict=True)
-                einvoices.append(inv)
+            if len(einvoices) >= batch_size:
+                break
 
         if not einvoices:
             frappe.logger().error(f"No invoices to submit for {company}")
@@ -95,8 +95,8 @@ def get_batch_invoices(company):
         submit_einvoice_background_logger(einvoices, connector , submitted_by="Agent")
                
                  
-    except Exception as e:
-        frappe.log_error("Auto Submission Error", f"Failed to submit e-invoice  {0}").format(str(e))
+    except Exception:
+        frappe.log_error(title="Auto Submission Error", message=frappe.get_traceback())
         
 
 def autosubmit_eta_batch_process():
