@@ -14,6 +14,7 @@ from erpnext_egypt_compliance.erpnext_eta.utils import (
     eta_datetime_issued_format,
     get_company_eta_connector,
     get_item_tax_rate,
+    one_at_a_time,
 )
 from frappe import _
 from erpnext_egypt_compliance.erpnext_eta.ereceipt_submitter import EReceiptSubmitter
@@ -337,6 +338,7 @@ class ItemWiseTaxDetails(BaseModel):
     data : Dict[str, List[float]]
 
 
+@one_at_a_time
 def build_erceipt_json(docname: str, doctype: str):
     """Entry point for creating the POS E-Receipt json."""
 

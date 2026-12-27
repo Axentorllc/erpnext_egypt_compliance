@@ -1,3 +1,5 @@
+import functools
+import threading
 from datetime import datetime, timedelta
 import pytz
 
@@ -27,6 +29,22 @@ def eta_datetime_issued_format(posting_date, seconds):
 		.strftime("%Y-%m-%dT%H:%M:%SZ")
 	)
 	return date_utc_with_z_suffix
+
+
+def one_at_a_time(build):
+	"""Let only one thread of a worker run `build` at a time.
+
+	The schema modules keep the current invoice in a module variable, and all threads of a worker
+	share it. Without this, a receipt can be built from the invoice of another user.
+	"""
+	lock = threading.Lock()
+
+	@functools.wraps(build)
+	def wrapper(*args, **kwargs):
+		with lock:
+			return build(*args, **kwargs)
+
+	return wrapper
 
 
 def validate_allowed_values(value, allowed_values):
