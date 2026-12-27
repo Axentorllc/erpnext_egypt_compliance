@@ -5,6 +5,7 @@ from frappe import _
 
 LIVE_AT_ETA = ("Submitted", "Valid")
 STATUS_FIELD = {"Sales Invoice": "eta_status", "POS Invoice": "custom_eta_status"}
+UUID_FIELD = {"Sales Invoice": "eta_uuid", "POS Invoice": "custom_eta_uuid"}
 
 # What ETA returned for one document, plus its signature. eta_exchange_rate is user input, so it stays.
 ETA_RESULT_FIELDS = {

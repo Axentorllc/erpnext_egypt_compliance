@@ -8,8 +8,9 @@ from uuid import uuid4
 import frappe
 import frappe.utils
 import pytz
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, model_serializer, validator
 
+from erpnext_egypt_compliance.erpnext_eta.invoice_lock import LIVE_AT_ETA, STATUS_FIELD, UUID_FIELD
 from erpnext_egypt_compliance.erpnext_eta.utils import (
     eta_datetime_issued_format,
     get_company_eta_connector,
@@ -242,7 +243,7 @@ class ReceiptSeller(BaseModel):
 
 
 class ReceiptDocumentType(BaseModel):
-    receiptType: str = Field(default="s", description="Receipt Type Codes. s: Sale Receipt")
+    receiptType: str = Field(default="s", description="Receipt Type Codes. s: Sale Receipt, r: Return Receipt")
     typeVersion: str = Field(default="1.2", description="SDK Version")
 
 
@@ -250,7 +251,8 @@ class ReceiptHeader(BaseModel):
     dateTimeIssued: datetime = Field(..., description="Date and time of the receipt issue")
     receiptNumber: str = Field(..., description="Receipt Number. Unique per branch within the same submission")
     uuid: str = Field(default_factory="", description="Unique ID for the receipt")
-    previousUUID: str = Field(default="", description="When receipt type is return")
+    previousUUID: str = Field(default="", description="UUID of the previous receipt from the same POS")
+    referenceUUID: Optional[str] = Field(default=None, description="UUID of the sale receipt. Only for a return")
     referenceOldUUID: str = Field(
         default="",
         description="validation failure and requirement to change something.",
@@ -264,6 +266,14 @@ class ReceiptHeader(BaseModel):
     orderdeliveryMode: str = Field(default="FC", description="Order Delivery Mode Codes.")
     grossWeight: float = Field(default=0.0, description="Total weight of the goods delivered. Unit: KG")
     netWeight: float = Field(default=0.0, description="Net weight of the goods delivered. . Unit: KG")
+
+    @model_serializer(mode="wrap")
+    def leave_reference_out_of_a_sale(self, handler):
+        """ETA allows referenceUUID only in a return receipt."""
+        header = handler(self)
+        if not self.referenceUUID:
+            header.pop("referenceUUID", None)
+        return header
 
     @validator("dateTimeIssued", pre=True, always=True)
     def eta_datetime_format(cls, value):
@@ -344,7 +354,9 @@ def build_erceipt_json(docname: str, doctype: str):
     set_global_raw_data(docname, doctype)
 
     header: ReceiptHeader = get_pos_ereceipt_header()
-    document_type: ReceiptDocumentType = ReceiptDocumentType()
+    document_type: ReceiptDocumentType = ReceiptDocumentType(
+        receiptType="r" if POS_INVOICE_RAW_DATA.get("is_return") else "s"
+    )
     seller: ReceiptSeller = get_pos_receipt_seller()
     buyer: ReceiptBuyer = get_pos_receipt_buyer()
     item_data: List[SingleItemData] = get_pos_receipt_item_data()
@@ -484,10 +496,54 @@ def set_global_raw_data(docname: str, doctype: str) -> None:
 
     # Set the global POS data
     POS_INVOICE_RAW_DATA = frappe.get_doc(doctype, docname).as_dict()
+    if POS_INVOICE_RAW_DATA.get("is_return"):
+        _make_return_amounts_positive(POS_INVOICE_RAW_DATA)
     _pos_total_qty()
 
     # Set the global company data
     COMPANY_DATA = frappe.get_doc("Company", POS_INVOICE_RAW_DATA.get("company")).as_dict()
+
+
+def _make_return_amounts_positive(invoice: dict) -> None:
+    """ERPNext saves a return with negative amounts, ETA wants them above zero."""
+    # 0 - x and not -x: a zero tax must not be sent as -0.0
+    invoice["grand_total"] = 0 - invoice["grand_total"]
+    for item in invoice["items"]:
+        item["qty"] = 0 - item["qty"]
+        item["net_amount"] = 0 - item["net_amount"]
+    for tax_detail in invoice.get("item_wise_tax_details") or []:
+        tax_detail["amount"] = 0 - tax_detail["amount"]
+
+
+def get_sale_receipt_uuid(doctype: str, sale: Optional[str]) -> Optional[str]:
+    """Get the UUID of a sale receipt, only if ETA has the receipt."""
+    if not sale:
+        return None
+    # a rejected receipt has a UUID too, so the status decides
+    fields = [STATUS_FIELD[doctype], UUID_FIELD[doctype]]
+    status, uuid = frappe.db.get_value(doctype, sale, fields) or (None, None)
+    return uuid if status in LIVE_AT_ETA else None
+
+
+def _get_reference_uuid() -> Optional[str]:
+    """Get the UUID of the sale receipt that this return is against. A sale has none."""
+    if not POS_INVOICE_RAW_DATA.get("is_return"):
+        return None
+
+    sale = POS_INVOICE_RAW_DATA.get("return_against")
+    if not sale:
+        frappe.throw(
+            _("Set Return Against. ETA needs the original receipt to accept a return."),
+            title=_("Original Receipt Missing"),
+        )
+
+    uuid = get_sale_receipt_uuid(POS_INVOICE_RAW_DATA.get("doctype"), sale)
+    if not uuid:
+        frappe.throw(
+            _("Send the e-receipt of {0} to ETA first. Its return can be sent after that.").format(sale),
+            title=_("Original Receipt Not at ETA"),
+        )
+    return uuid
 
 
 def get_pos_ereceipt_header() -> ReceiptHeader:
@@ -496,6 +552,7 @@ def get_pos_ereceipt_header() -> ReceiptHeader:
         dateTimeIssued=POS_INVOICE_RAW_DATA.get("posting_date"),
         receiptNumber=POS_INVOICE_RAW_DATA.get("name"),
         currency=POS_INVOICE_RAW_DATA.get("currency"),
+        referenceUUID=_get_reference_uuid(),
         uuid=""
     )
     return header
