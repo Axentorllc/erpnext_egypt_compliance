@@ -1,6 +1,7 @@
 import collections
 import hashlib
 import json
+import re
 from datetime import datetime
 from typing import Dict, List, Optional
 from uuid import uuid4
@@ -192,10 +193,11 @@ class ReceiptBuyer(BaseModel):
         customer_tax_id = frappe.db.get_value("Customer", customer, "tax_id") or ""
 
         if values.get("type") == "B":
-            # Company Registration No. (RIN)
-            if not customer_tax_id or len(str(customer_tax_id)) != 14:
+            # Company Registration No. (RIN), often written as 123-456-789
+            customer_tax_id = re.sub(r"[^A-Za-z0-9]", "", customer_tax_id)
+            if not re.fullmatch(r"\d{9}", customer_tax_id):
                 frappe.throw(
-                _("Customer {0} must have a valid 14-digit Tax ID for business receipts.").format(customer),
+                _("Customer {0} must have a valid 9-digit Tax ID for business receipts.").format(customer),
                 title=_("ETA Validation"),
             )
             return customer_tax_id
