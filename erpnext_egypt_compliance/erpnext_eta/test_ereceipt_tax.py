@@ -20,6 +20,7 @@ class TestEReceiptTax(IntegrationTestCase):
         """Load an invoice the way set_global_raw_data does, and return its receipt lines.
 
         Each tax is (type, sub type, [(rate, amount) of each item]), as ERPNext saves them.
+        None instead of (rate, amount): the Item Tax Template marks the tax as not applicable to the item.
         """
         invoice = frappe.new_doc("Sales Invoice")
         invoice.conversion_rate = conversion_rate
@@ -27,7 +28,10 @@ class TestEReceiptTax(IntegrationTestCase):
             invoice.append("items", {"name": f"item-{i}", "qty": 1, "net_rate": net, "net_amount": net, "discount_amount": 0})
         for t, (tax_type, sub_type, details) in enumerate(taxes):
             invoice.append("taxes", {"name": f"tax-{t}", "eta_tax_type": tax_type, "eta_tax_sub_type": sub_type})
-            for i, (rate, amount) in enumerate(details):
+            for i, detail in enumerate(details):
+                if detail is None:
+                    continue
+                rate, amount = detail
                 row = {"item_row": f"item-{i}", "tax_row": f"tax-{t}", "rate": rate, "amount": amount}
                 invoice.append("item_wise_tax_details", row)
 
@@ -55,6 +59,20 @@ class TestEReceiptTax(IntegrationTestCase):
         self.assertEqual((standard["item_total"], reduced["item_total"]), (114, 210))
         totals = get_pos_receipt_tax_totals(standard["taxable_items"] + reduced["taxable_items"])
         self.assertEqual([(t.taxType, t.amount) for t in totals], [("T1", 24)])
+
+    def test_item_tax_template_with_a_zero_rate(self):
+        taxed, zero_rated = self.build_lines([300, 100], [("T1", "V009", [(14, 42), (0, 0)])])
+
+        self.assertEqual((taxed["item_total"], zero_rated["item_total"]), (342, 100))
+        self.assertEqual(self.get_taxes(zero_rated), [("T1", "V009", 0, 0)])
+
+    def test_item_tax_template_picks_the_tax_row_of_each_line(self):
+        taxes = [("T1", "V009", [(14, 42), None]), ("T1", "V003", [None, (0, 0)])]
+        taxed, exempt = self.build_lines([300, 100], taxes)
+
+        self.assertEqual((taxed["item_total"], exempt["item_total"]), (342, 100))
+        self.assertEqual(self.get_taxes(taxed), [("T1", "V009", 14, 42)])
+        self.assertEqual(self.get_taxes(exempt), [("T1", "V003", 0, 0)])
 
     def test_vat_on_top_of_table_tax(self):
         # ETA charges T1 on the net amount plus T2: 14% of 105
