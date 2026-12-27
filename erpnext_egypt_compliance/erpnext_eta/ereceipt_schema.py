@@ -454,13 +454,19 @@ def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
 @frappe.whitelist()      
 def fetch_ereceipt_status(docname, raise_throw=True):
     frappe.has_permission("POS Invoice", "read", doc=docname, throw=True)
+    pos_profile, uuid = frappe.db.get_value("POS Invoice", docname, ["pos_profile", "custom_eta_uuid"])
+    if not uuid:
+        frappe.throw(_("The e-receipt of {0} has not been sent to ETA").format(docname))
     try:
-        pos_profile = frappe.db.get_value("POS Invoice", docname, "pos_profile")
         connector = frappe.get_doc("ETA POS Connector", pos_profile)
-        if connector:
-            result = connector.get_receipt_submission(docname)
-            if raise_throw:
-                frappe.msgprint(_(str(result)))
+        response = EReceiptSubmitter(connector).get_receipt_status(uuid)
+        # an error comes back as text, and is already in the Error Log
+        status = response.get("receipt", {}).get("status") if isinstance(response, dict) else None
+        if not status:
+            frappe.throw(_("ETA did not return a status for the e-receipt of {0}").format(docname))
+        frappe.db.set_value("POS Invoice", docname, "custom_eta_status", status)
+        if raise_throw:
+            frappe.msgprint(_("Status at ETA: {0}").format(_(status)))
     except Exception as e:
         frappe.log_error(title="Fetch e-Receipt Status", message=e, reference_doctype="POS Invoice", reference_name=docname)
         if raise_throw:

@@ -4,7 +4,11 @@ import frappe
 from frappe.tests import IntegrationTestCase as BASE
 
 from erpnext_egypt_compliance.erpnext_eta import utils
-from erpnext_egypt_compliance.erpnext_eta.ereceipt_schema import SingleTaxableItems, submit_ereceipt
+from erpnext_egypt_compliance.erpnext_eta.ereceipt_schema import (
+    SingleTaxableItems,
+    fetch_ereceipt_status,
+    submit_ereceipt,
+)
 from erpnext_egypt_compliance.erpnext_eta.ereceipt_submitter import EReceiptSubmitter
 
 CASHIER = "eta-cashier@example.com"  # no System Manager, so no rights on ETA Log
@@ -115,6 +119,38 @@ class TestEReceiptResponse(BASE):
             frappe.db.set_value(doctype, docname, field, "Valid")
             with self.assertRaisesRegex(frappe.ValidationError, "already at ETA"):
                 submit_ereceipt(docname, None, doctype)
+
+    def fetch_status(self, receipt, response):
+        """Use the Fetch eReceipt Status button, with `response` as the answer of ETA."""
+        connector = frappe.new_doc("ETA POS Connector")
+        connector.name = connector.pos_profile = f"POS of {receipt}"
+        connector.db_insert()
+        frappe.db.set_value("POS Invoice", receipt, {"pos_profile": connector.name, "custom_eta_status": "Submitted"})
+        with patch.object(EReceiptSubmitter, "get_receipt_status", return_value=response) as get_status:
+            fetch_ereceipt_status(receipt)
+        return get_status
+
+    def test_fetch_status_button_saves_the_status(self):
+        for status in ("Valid", "Invalid"):
+            receipt = make_row("POS Invoice", f"ETA-TEST-FETCH-{status}")
+            frappe.db.set_value("POS Invoice", receipt, "custom_eta_uuid", "U5")
+            get_status = self.fetch_status(receipt, {"receipt": {"status": status}})
+
+            get_status.assert_called_once_with("U5")
+            self.assertEqual(frappe.db.get_value("POS Invoice", receipt, "custom_eta_status"), status)
+
+    def test_fetch_status_button_keeps_the_status_after_an_error(self):
+        receipt = make_row("POS Invoice", "ETA-TEST-FETCH-ERROR")
+        frappe.db.set_value("POS Invoice", receipt, "custom_eta_uuid", "U6")
+        with self.assertRaisesRegex(frappe.ValidationError, "did not return a status"):
+            self.fetch_status(receipt, "Error when Get e-receipt status: 500")
+
+        self.assertEqual(frappe.db.get_value("POS Invoice", receipt, "custom_eta_status"), "Submitted")
+
+    def test_fetch_status_button_needs_a_sent_receipt(self):
+        receipt = make_row("POS Invoice", "ETA-TEST-FETCH-NOT-SENT")
+        with self.assertRaisesRegex(frappe.ValidationError, "has not been sent"):
+            fetch_ereceipt_status(receipt)
 
     def test_hourly_status_fetch_skips_sales_invoice_receipts(self):
         receipt = make_row("Sales Invoice", "ETA-TEST-FETCH-RCPT")
