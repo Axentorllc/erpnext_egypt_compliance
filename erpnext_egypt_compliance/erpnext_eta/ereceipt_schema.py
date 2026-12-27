@@ -535,7 +535,8 @@ def _get_taxable_items(_item: dict, _net_sale: float) -> List[SingleTaxableItems
                 amount = _net_sale * rate / 100
             if tax.get("eta_tax_type") == "T4":
                 # ERPNext deducts withholding tax with a negative rate, ETA subtracts a positive amount
-                rate, amount = -rate, -amount
+                # 0 - x and not -x: a zero must not be sent as -0.0
+                rate, amount = 0 - rate, 0 - amount
             taxable_items.append(
                 SingleTaxableItems(
                     taxType=tax.get("eta_tax_type"),

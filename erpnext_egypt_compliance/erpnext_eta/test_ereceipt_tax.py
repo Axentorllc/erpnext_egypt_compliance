@@ -87,6 +87,12 @@ class TestEReceiptTax(IntegrationTestCase):
         self.assertEqual(line["item_total"], 109)
         self.assertEqual(self.get_taxes(line), [("T1", "V009", 14, 14), ("T4", "W010", 5, 5)])
 
+    def test_zero_withholding_tax_has_no_minus_sign(self):
+        tax = self.build_lines([100], [("T4", "W010", [(0, 0)])])[0]["taxable_items"][0]
+
+        # as text, because the receipt UUID is made from the text and -0.0 equals 0.0 as a number
+        self.assertEqual((str(tax.rate), str(tax.amount)), ("0.0", "0.0"))
+
     def test_tax_is_in_the_currency_of_the_invoice(self):
         # ERPNext saves the amount in the company currency
         line = self.build_lines([10], [("T1", "V009", [(14, 70)])], conversion_rate=50)[0]
