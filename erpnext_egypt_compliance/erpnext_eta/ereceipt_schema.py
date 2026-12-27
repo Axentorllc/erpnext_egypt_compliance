@@ -447,7 +447,7 @@ def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
         frappe.log_error(title="Submit E-Receipt", message=e, reference_doctype="POS Invoice", reference_name=docname)
         if raise_throw:
             frappe.throw(
-                    _(e),
+                    str(e),  # not the exception itself: it cannot be sent to the browser
                     title=_("Submitting e-Receipt Failed"),)
         
 @frappe.whitelist()      
@@ -464,7 +464,7 @@ def fetch_ereceipt_status(docname, raise_throw=True):
         frappe.log_error(title="Fetch e-Receipt Status", message=e, reference_doctype="POS Invoice", reference_name=docname)
         if raise_throw:
             frappe.throw(
-                    _(e),
+                    str(e),
                     title=_("Fetch e-Receipt Failed"),)
 
 
