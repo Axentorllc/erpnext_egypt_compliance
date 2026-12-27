@@ -91,6 +91,17 @@ class TestEReceiptResponse(BASE):
         self.assertEqual(self.get_log(receipt).submission_status, "Failed")
         self.assertFalse(frappe.db.get_value("POS Invoice", receipt, "custom_eta_uuid"))
 
+    def test_only_a_submitted_invoice_is_sent(self):
+        for doctype in ("POS Invoice", "Sales Invoice"):
+            for docstatus in (0, 2):
+                docname = make_row(doctype, f"ETA-TEST-DOCSTATUS-{docstatus}")
+                frappe.db.set_value(doctype, docname, "docstatus", docstatus)
+                with patch("erpnext_egypt_compliance.erpnext_eta.ereceipt_schema.build_erceipt_json") as build:
+                    with self.assertRaisesRegex(frappe.ValidationError, "is not submitted"):
+                        submit_ereceipt(docname, None, doctype)
+                    submit_ereceipt(docname, None, doctype, raise_throw=False)
+                build.assert_not_called()
+
     def test_update_receipts_status_writes_the_pos_receipt_status(self):
         receipt = make_row("POS Invoice", "ETA-TEST-RCPT-STATUS")
         response = frappe._dict(
