@@ -2,20 +2,28 @@
 https://sdk.invoicing.eta.gov.eg/documents/return-receipt-v1-2/
 """
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.translate import get_translations_from_csv
 
 from erpnext_egypt_compliance.erpnext_eta import ereceipt_schema
 from erpnext_egypt_compliance.erpnext_eta.ereceipt_schema import (
+    ReceiptBuyer,
+    ReceiptSeller,
+    build_erceipt_json,
     get_pos_ereceipt_header,
     get_pos_receipt_item_data,
     get_sale_receipt_uuid,
     set_global_raw_data,
     validate_and_generate_uuid,
 )
+from erpnext_egypt_compliance.erpnext_eta.invoice_lock import block_cancel_if_live_at_eta
 from erpnext_egypt_compliance.erpnext_eta.pre_validation import _validate_ereceipt_before_submit
 
 SALE_UUID = "a" * 64
+SCHEMA = "erpnext_egypt_compliance.erpnext_eta.ereceipt_schema"
 
 
 class TestEReceiptReturn(IntegrationTestCase):
@@ -53,13 +61,93 @@ class TestEReceiptReturn(IntegrationTestCase):
         company.db_insert()
         return company.name
 
-    def make_sale(self, doctype="Sales Invoice", status="Valid"):
+    def make_sale(self, doctype="Sales Invoice", status="Valid", pos_profile="ETA-TEST-POS"):
         prefix = "eta" if doctype == "Sales Invoice" else "custom_eta"
-        return self.make_invoice(doctype, **{f"{prefix}_status": status, f"{prefix}_uuid": SALE_UUID})
+        sale = self.make_invoice(doctype, **{f"{prefix}_status": status, f"{prefix}_uuid": SALE_UUID})
+        self.make_log(sale, SALE_UUID, pos_profile, doctype)
+        return sale
+
+    def make_log(self, sale, uuid, pos_profile, doctype="Sales Invoice"):
+        """Save the ETA Log of one submission. Only the log of an e-receipt has a POS Profile."""
+        row = {"reference_doctype": doctype, "reference_document": sale, "uuid": uuid}
+        log = {"doctype": "ETA Log", "from_doctype": doctype, "pos_profile": pos_profile, "documents": [row]}
+        frappe.get_doc(log).insert(ignore_links=True)
+
+    def build(self, docname):
+        """Build the whole receipt. The seller and the buyer are the same for a sale and a return."""
+        seller, buyer = ReceiptSeller.model_construct(), ReceiptBuyer.model_construct()
+        with patch(f"{SCHEMA}.get_pos_receipt_seller", return_value=seller):
+            with patch(f"{SCHEMA}.get_pos_receipt_buyer", return_value=buyer):
+                return build_erceipt_json(docname, "Sales Invoice").model_dump(warnings=False)["receipts"][0]
 
     def get_header(self, docname, doctype="Sales Invoice"):
         set_global_raw_data(docname, doctype)
         return get_pos_ereceipt_header()
+
+    def test_receipt_type_reference_and_totals(self):
+        sale = self.make_sale()
+        sale_receipt = self.build(sale)
+        return_receipt = self.build(self.make_invoice(qty=-2, is_return=1, return_against=sale))
+
+        self.assertEqual(sale_receipt["documentType"]["receiptType"], "s")
+        self.assertNotIn("referenceUUID", sale_receipt["header"])
+        self.assertEqual(return_receipt["documentType"]["receiptType"], "r")
+        self.assertEqual(return_receipt["header"]["referenceUUID"], SALE_UUID)
+        self.assertEqual((sale_receipt["totalSales"], sale_receipt["netAmount"]), (200, 200))
+        # a full return has the same totals as its sale
+        for total in ("totalSales", "netAmount", "totalAmount", "taxTotals"):
+            self.assertEqual(return_receipt[total], sale_receipt[total])
+
+    def test_return_of_an_einvoice_is_refused(self):
+        sale = self.make_sale(pos_profile=None)
+        # the e-receipt failed first, with another UUID, and then the sale was sent as an e-invoice
+        self.make_log(sale, "b" * 64, "ETA-TEST-POS")
+        docname = self.make_invoice(qty=-1, is_return=1, return_against=sale)
+
+        self.assertIsNone(get_sale_receipt_uuid("Sales Invoice", sale))
+        with self.assertRaisesRegex(frappe.ValidationError, "as an e-invoice"):
+            self.get_header(docname)
+        _validate_ereceipt_before_submit(frappe.get_doc("Sales Invoice", docname))
+
+    def test_credit_note_of_pos_closing_is_refused(self):
+        sale = self.make_sale()
+        docname = self.make_invoice(qty=-1, is_return=1, return_against=sale, is_consolidated=1)
+        with self.assertRaisesRegex(frappe.ValidationError, "POS Closing"):
+            self.get_header(docname)
+        # POS Closing must still be able to submit it
+        _validate_ereceipt_before_submit(frappe.get_doc("Sales Invoice", docname))
+
+    def test_amounts_are_changed_before_the_invoice_is_shared(self):
+        docname = self.make_invoice(qty=-2, is_return=1, return_against=self.make_sale())
+        ereceipt_schema.POS_INVOICE_RAW_DATA = before = {"name": "another invoice"}
+
+        def check(invoice):
+            self.assertIs(ereceipt_schema.POS_INVOICE_RAW_DATA, before)
+
+        with patch(f"{SCHEMA}._make_return_amounts_positive", side_effect=check) as change:
+            set_global_raw_data(docname, "Sales Invoice")
+        change.assert_called_once()
+
+    def test_cancel_message_of_a_return(self):
+        for is_return, text in ((0, "Create a return"), (1, "A return cannot be returned")):
+            invoice = frappe.new_doc("POS Invoice")
+            invoice.update({"name": "ETA-TEST", "custom_eta_status": "Valid", "is_return": is_return})
+            with self.assertRaisesRegex(frappe.ValidationError, text):
+                block_cancel_if_live_at_eta(invoice)
+
+    def test_messages_have_an_arabic_translation(self):
+        closing = self.make_invoice(qty=-1, is_return=1, is_consolidated=1)
+        no_sale = self.make_invoice(qty=-1, is_return=1)
+        einvoice = self.make_invoice(qty=-1, is_return=1, return_against=self.make_sale(pos_profile=None))
+        not_sent = self.make_invoice(qty=-1, is_return=1, return_against=self.make_sale(status=""))
+        arabic = get_translations_from_csv("ar", "erpnext_egypt_compliance")
+        for docname in (closing, no_sale, einvoice, not_sent):
+            frappe.clear_messages()
+            with self.assertRaises(frappe.ValidationError) as error:
+                self.get_header(docname)
+            names = (docname, frappe.db.get_value("Sales Invoice", docname, "return_against"))
+            self.assertIn(str(error.exception), [text.format(name, "") for text in arabic for name in names])
+            self.assertIn(frappe.message_log[-1]["title"], arabic)
 
     def test_return_refers_to_the_sale_receipt(self):
         for doctype in ("Sales Invoice", "POS Invoice"):
@@ -118,5 +206,5 @@ class TestEReceiptReturn(IntegrationTestCase):
             self.get_header(docname)
 
     def test_return_without_a_sale(self):
-        with self.assertRaisesRegex(frappe.ValidationError, "Return Against"):
+        with self.assertRaisesRegex(frappe.ValidationError, "create it again from the original sale"):
             self.get_header(self.make_invoice(qty=-1, is_return=1))
