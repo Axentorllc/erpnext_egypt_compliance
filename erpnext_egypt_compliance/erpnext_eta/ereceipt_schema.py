@@ -17,6 +17,7 @@ from erpnext_egypt_compliance.erpnext_eta.utils import (
 )
 from frappe import _
 from erpnext_egypt_compliance.erpnext_eta.ereceipt_submitter import EReceiptSubmitter
+from erpnext_egypt_compliance.erpnext_eta.pre_validation import get_error_text
 
 POS_INVOICE_RAW_DATA = {}
 COMPANY_DATA = {}
@@ -406,6 +407,17 @@ def check_ereceipt_permission(doctype, docname, ptype):
     frappe.has_permission(doctype, ptype, doc=docname, throw=True)
 
 
+def throw_ereceipt_error(e: Exception, title: str) -> None:
+    """Show the user once, and in clear words, why a receipt failed."""
+    if isinstance(e, frappe.DoesNotExistError):
+        # raised again, this is a 404, and the browser adds its own "Not found" message to it
+        frappe.clear_last_message()
+    elif isinstance(e, frappe.ValidationError):
+        raise e  # frappe.throw already has the message for the user
+    # text, not the exception itself: that cannot be sent to the browser
+    frappe.throw(get_error_text(e), title=title)
+
+
 @frappe.whitelist()
 def download_ereceipt_json(docname, doctype):
     check_ereceipt_permission(doctype, docname, "read")
@@ -427,7 +439,7 @@ def download_eta_ereceipt_json(docname, file_content):
 
 
 @frappe.whitelist()
-def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
+def submit_ereceipt(docname: str, pos_profile: str | None, doctype: str, raise_throw: bool = True) -> None:
     """Submit the POS E-Receipt to the API."""
     check_ereceipt_permission(doctype, docname, "submit")
     # sending again could wipe the accepted result, or replace a Sales Invoice's e-invoice UUID
@@ -447,12 +459,10 @@ def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
     except Exception as e:
         frappe.log_error(title="Submit E-Receipt", message=e, reference_doctype="POS Invoice", reference_name=docname)
         if raise_throw:
-            frappe.throw(
-                    str(e),  # not the exception itself: it cannot be sent to the browser
-                    title=_("Submitting e-Receipt Failed"),)
+            throw_ereceipt_error(e, _("Submitting e-Receipt Failed"))
         
 @frappe.whitelist()      
-def fetch_ereceipt_status(docname, raise_throw=True):
+def fetch_ereceipt_status(docname: str, raise_throw: bool = True):
     frappe.has_permission("POS Invoice", "read", doc=docname, throw=True)
     try:
         pos_profile = frappe.db.get_value("POS Invoice", docname, "pos_profile")
@@ -464,9 +474,7 @@ def fetch_ereceipt_status(docname, raise_throw=True):
     except Exception as e:
         frappe.log_error(title="Fetch e-Receipt Status", message=e, reference_doctype="POS Invoice", reference_name=docname)
         if raise_throw:
-            frappe.throw(
-                    str(e),
-                    title=_("Fetch e-Receipt Failed"),)
+            throw_ereceipt_error(e, _("Fetch e-Receipt Failed"))
 
 
 def _pos_total_qty():
