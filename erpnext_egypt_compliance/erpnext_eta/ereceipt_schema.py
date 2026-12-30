@@ -427,7 +427,7 @@ def download_eta_ereceipt_json(docname, file_content):
 
 
 @frappe.whitelist()
-def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
+def submit_ereceipt(docname: str, pos_profile: str | None, doctype: str, raise_throw: bool = True) -> None:
     """Submit the POS E-Receipt to the API."""
     check_ereceipt_permission(doctype, docname, "submit")
     # sending again could wipe the accepted result, or replace a Sales Invoice's e-invoice UUID
