@@ -2,10 +2,12 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase as BASE
+from frappe.translate import get_translations_from_csv
 
 from erpnext_egypt_compliance.erpnext_eta import utils
 from erpnext_egypt_compliance.erpnext_eta.ereceipt_schema import submit_ereceipt
 from erpnext_egypt_compliance.erpnext_eta.ereceipt_submitter import EReceiptSubmitter
+from erpnext_egypt_compliance.erpnext_eta.eta_patches import submit_bulk_ereceipts
 
 CASHIER = "eta-cashier@example.com"  # no System Manager, so no rights on ETA Log
 
@@ -101,6 +103,25 @@ class TestEReceiptResponse(BASE):
                         submit_ereceipt(docname, None, doctype)
                     submit_ereceipt(docname, None, doctype, raise_throw=False)
                 build.assert_not_called()
+
+            submitted = make_row(doctype, "ETA-TEST-DOCSTATUS-1")
+            frappe.db.set_value(doctype, submitted, "docstatus", 1)
+            with patch("erpnext_egypt_compliance.erpnext_eta.ereceipt_schema.build_erceipt_json") as build:
+                submit_ereceipt(submitted, None, doctype, raise_throw=False)
+            build.assert_called_once_with(submitted, doctype)
+
+    def test_bulk_sending_reads_only_submitted_invoices(self):
+        names = [make_row("POS Invoice", f"ETA-TEST-BULK-{docstatus}") for docstatus in (0, 1, 2)]
+        for docstatus, name in enumerate(names):
+            frappe.db.set_value("POS Invoice", name, "docstatus", docstatus)
+        with patch("erpnext_egypt_compliance.erpnext_eta.eta_patches.submit_ereceipt") as submit:
+            submit_bulk_ereceipts("POS Invoice", {"name": ["in", names]})
+        self.assertEqual([call.args[0] for call in submit.call_args_list], [names[1]])
+
+    def test_not_submitted_message_has_an_arabic_translation(self):
+        arabic = get_translations_from_csv("ar", "erpnext_egypt_compliance")
+        for text in ("{0} {1} is not submitted, so its e-receipt cannot be sent to ETA.", "Invoice Not Submitted"):
+            self.assertIn(text, arabic)
 
     def test_update_receipts_status_writes_the_pos_receipt_status(self):
         receipt = make_row("POS Invoice", "ETA-TEST-RCPT-STATUS")
