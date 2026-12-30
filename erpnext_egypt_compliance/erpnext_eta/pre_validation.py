@@ -181,8 +181,10 @@ def _validate_ereceipt_before_submit(doc):
     """
     from erpnext_egypt_compliance.erpnext_eta.ereceipt_schema import build_erceipt_json, get_sale_receipt_uuid
 
-    if doc.get("is_return") and not get_sale_receipt_uuid(doc.doctype, doc.get("return_against")):
-        # ETA does not have the sale, so it cannot take the return. It can still be booked in ERPNext.
+    if doc.get("is_return") and (
+        doc.get("is_consolidated") or not get_sale_receipt_uuid(doc.doctype, doc.get("return_against"))
+    ):
+        # This return cannot be sent as a receipt. It can still be booked in ERPNext.
         return
 
     try:

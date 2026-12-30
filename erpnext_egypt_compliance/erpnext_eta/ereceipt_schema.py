@@ -493,10 +493,13 @@ def set_global_raw_data(docname: str, doctype: str) -> None:
     global POS_INVOICE_RAW_DATA
     global COMPANY_DATA
 
+    # Change the amounts first: another request can use the global as soon as it is set
+    invoice = frappe.get_doc(doctype, docname).as_dict()
+    if invoice.get("is_return"):
+        _make_return_amounts_positive(invoice)
+
     # Set the global POS data
-    POS_INVOICE_RAW_DATA = frappe.get_doc(doctype, docname).as_dict()
-    if POS_INVOICE_RAW_DATA.get("is_return"):
-        _make_return_amounts_positive(POS_INVOICE_RAW_DATA)
+    POS_INVOICE_RAW_DATA = invoice
     _pos_total_qty()
 
     # Set the global company data
@@ -521,7 +524,17 @@ def get_sale_receipt_uuid(doctype: str, sale: Optional[str]) -> Optional[str]:
     # a rejected receipt has a UUID too, so the status decides
     fields = [STATUS_FIELD[doctype], UUID_FIELD[doctype]]
     status, uuid = frappe.db.get_value(doctype, sale, fields) or (None, None)
-    return uuid if status in LIVE_AT_ETA else None
+    if status not in LIVE_AT_ETA:
+        return None
+    # an e-invoice saves its UUID in the same field, but only for a Sales Invoice
+    return uuid if doctype == "POS Invoice" or _was_sent_as_receipt(sale, uuid) else None
+
+
+def _was_sent_as_receipt(sales_invoice: str, uuid: str) -> bool:
+    """The ETA Log of a receipt has a POS Profile, the log of an e-invoice has none."""
+    row = {"reference_doctype": "Sales Invoice", "reference_document": sales_invoice, "uuid": uuid}
+    logs = frappe.get_all("ETA Log Documents", filters=row, pluck="parent")
+    return bool(logs and frappe.db.exists("ETA Log", {"name": ["in", logs], "pos_profile": ["is", "set"]}))
 
 
 def _get_reference_uuid() -> Optional[str]:
@@ -529,20 +542,44 @@ def _get_reference_uuid() -> Optional[str]:
     if not POS_INVOICE_RAW_DATA.get("is_return"):
         return None
 
+    docname = POS_INVOICE_RAW_DATA.get("name")
+    if POS_INVOICE_RAW_DATA.get("is_consolidated"):
+        # its POS Invoices are sent one by one, so ETA would get the same return twice
+        frappe.throw(
+            _("{0} was made by POS Closing. Send the e-receipt of each return POS Invoice instead.").format(docname),
+            title=_("Consolidated Credit Note"),
+        )
+
     sale = POS_INVOICE_RAW_DATA.get("return_against")
     if not sale:
         frappe.throw(
-            _("Set Return Against. ETA needs the original receipt to accept a return."),
+            _(
+                "{0} is not linked to a sale, and ETA needs the original receipt to accept a return. "
+                "Cancel this return and create it again from the original sale."
+            ).format(docname),
             title=_("Original Receipt Missing"),
         )
 
-    uuid = get_sale_receipt_uuid(POS_INVOICE_RAW_DATA.get("doctype"), sale)
-    if not uuid:
+    doctype = POS_INVOICE_RAW_DATA.get("doctype")
+    return get_sale_receipt_uuid(doctype, sale) or _throw_no_sale_receipt(doctype, sale)
+
+
+def _throw_no_sale_receipt(doctype: str, sale: str) -> None:
+    """Tell the user what to do when ETA has no receipt of the sale."""
+    if frappe.db.get_value(doctype, sale, STATUS_FIELD[doctype]) in LIVE_AT_ETA:
         frappe.throw(
-            _("Send the e-receipt of {0} to ETA first. Its return can be sent after that.").format(sale),
-            title=_("Original Receipt Not at ETA"),
+            _("{0} was sent to ETA as an e-invoice, not as an e-receipt. Send its return as an e-invoice too.").format(
+                sale
+            ),
+            title=_("Original Sale Is an E-Invoice"),
         )
-    return uuid
+    frappe.throw(
+        _(
+            "Send the e-receipt of {0} to ETA first, then send its return. ETA accepts a receipt only within "
+            "24 hours of the sale. For an older sale, make a late submission request at ETA first."
+        ).format(sale),
+        title=_("Original Receipt Not at ETA"),
+    )
 
 
 def get_pos_ereceipt_header() -> ReceiptHeader:
