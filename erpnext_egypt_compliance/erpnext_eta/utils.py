@@ -60,6 +60,14 @@ def get_item_tax_rate(invoice_data, item_row, tax_row, item_code=None, tax=None)
 	return None
 
 
+def get_item_tax_amount(invoice_data, item_row, tax_row):
+	"""The tax ERPNext charged on one item row, in the currency of the invoice. None before v16."""
+	for d in (invoice_data.get("item_wise_tax_details") or []):
+		if d.get("tax_row") == tax_row and d.get("item_row") == item_row:
+			return d.get("amount") / (invoice_data.get("conversion_rate") or 1)
+	return None
+
+
 # --- eta_helper.py ---
 def get_company_eta_connector(company, throw_if_no_connector=True):
 	# get_all: finding the company's connector is an internal step, so it must not depend on the
