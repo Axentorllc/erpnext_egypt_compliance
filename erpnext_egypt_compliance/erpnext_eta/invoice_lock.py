@@ -5,6 +5,7 @@ from frappe import _
 
 LIVE_AT_ETA = ("Submitted", "Valid")
 STATUS_FIELD = {"Sales Invoice": "eta_status", "POS Invoice": "custom_eta_status"}
+UUID_FIELD = {"Sales Invoice": "eta_uuid", "POS Invoice": "custom_eta_uuid"}
 
 # What ETA returned for one document, plus its signature. eta_exchange_rate is user input, so it stays.
 ETA_RESULT_FIELDS = {
@@ -32,7 +33,12 @@ def block_cancel_if_live_at_eta(doc, method=None):
 	if status not in LIVE_AT_ETA:
 		return
 
-	if is_ereceipt(doc):
+	if is_ereceipt(doc) and doc.get("is_return"):
+		message = _(
+			"The return receipt for {0} is {1} at ETA, so it cannot be cancelled here. "
+			"A return cannot be returned, so ask your accountant how to correct it."
+		)
+	elif is_ereceipt(doc):
 		message = _("The e-receipt for {0} is {1} at ETA, so it cannot be cancelled here. Create a return against it instead.")
 	else:
 		message = _(
