@@ -448,6 +448,14 @@ def submit_ereceipt(docname: str, pos_profile: str | None, doctype: str, raise_t
         if raise_throw:
             frappe.throw(_("{0} {1} is already at ETA with status {2}").format(_(doctype), docname, status))
         return
+    if frappe.db.get_value(doctype, docname, "docstatus") != 1:
+        # a draft can still change and a cancelled invoice is not a sale, but ETA keeps the receipt
+        if raise_throw:
+            frappe.throw(
+                _("{0} {1} is not submitted, so its e-receipt cannot be sent to ETA.").format(_(doctype), docname),
+                title=_("Invoice Not Submitted"),
+            )
+        return
     try:
         ereceipt = build_erceipt_json(docname, doctype)
         # the connector comes from the invoice, not from the caller
