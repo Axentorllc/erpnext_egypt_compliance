@@ -1,4 +1,5 @@
 import frappe
+from frappe.utils import create_batch
 
 
 def execute():
@@ -19,4 +20,6 @@ def execute():
 		for company, name in logs:
 			by_company.setdefault(company, []).append(name)
 		for company, names in by_company.items():
-			frappe.db.set_value("ETA Log", {"name": ["in", names]}, "company", company, update_modified=False)
+			# in batches: one update with hundreds of thousands of names can hang the migrate
+			for batch in create_batch(names, 10_000):
+				frappe.db.set_value("ETA Log", {"name": ["in", batch]}, "company", company, update_modified=False)
