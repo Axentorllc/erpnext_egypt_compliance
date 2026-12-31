@@ -613,8 +613,11 @@ def _eta_round(_value: float, decimal: int = 2) -> float:
 
 def _get_unit_price(_item: dict) -> float:
     """Get the unit price of an item."""
-    unit_price = _item.get("net_rate") * (_item.get("_exchange_rate") or 1)
-    return _eta_round(unit_price)
+    if not _item.get("qty"):
+        return _eta_round(_item.get("net_rate"))
+    # net_rate is rounded, so with many units it no longer gives the amount of the line
+    unit_price = _item.get("net_amount") / _item.get("qty") * (_item.get("_exchange_rate") or 1)
+    return _eta_round(unit_price, 5)
 
 
 def _get_item_metrics(_item: dict) -> Dict:
@@ -622,7 +625,9 @@ def _get_item_metrics(_item: dict) -> Dict:
     exchange_rate = _item.get("_exchange_rate") or 1
 
     net_sale = _item.get("net_amount")
-    total_sale = net_sale + _item.get("discount_amount")
+    # net_sale already has the discount of the line in it, as unit_price does. ETA checks that
+    # totalSale is quantity x unitPrice, and that netSale is totalSale less the discounts we send (none).
+    total_sale = net_sale
 
     # TODO: Hardcoded
     tax_rate = (_item.get("tax_rate") or 14) / 100
