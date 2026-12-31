@@ -7,6 +7,9 @@ from datetime import datetime
 
 
 def execute(filters=None):
+    # company-wide totals: only for users who may read ETA Connector
+    frappe.has_permission("ETA Connector", "read", throw=True)
+    frappe.has_permission("Company", "read", doc=filters.get("company"), throw=True)
     columns, data = get_columns(filters=None), get_data(filters)
     get_signed_not_submitted_invs(filters, data)
     get_not_signed_invs(filters, data, get_company_eta_connector)

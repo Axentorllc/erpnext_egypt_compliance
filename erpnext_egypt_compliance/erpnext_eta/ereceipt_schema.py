@@ -417,6 +417,20 @@ def check_ereceipt_permission(doctype, docname, ptype):
     frappe.has_permission(doctype, ptype, doc=docname, throw=True)
 
 
+def throw_ereceipt_error(e: Exception, title: str) -> None:
+    """Show the user once, and in clear words, why a receipt failed."""
+    # imported here: on v15 pre_validation imports einvoice_schema, which imports this file
+    from erpnext_egypt_compliance.erpnext_eta.pre_validation import get_error_text
+
+    if isinstance(e, frappe.DoesNotExistError):
+        # raised again, this is a 404, and the browser adds its own "Not found" message to it
+        frappe.clear_last_message()
+    elif isinstance(e, frappe.ValidationError):
+        raise e  # frappe.throw already has the message for the user
+    # text, not the exception itself: that cannot be sent to the browser
+    frappe.throw(get_error_text(e), title=title)
+
+
 @frappe.whitelist()
 def download_ereceipt_json(docname, doctype):
     check_ereceipt_permission(doctype, docname, "read")
@@ -438,7 +452,7 @@ def download_eta_ereceipt_json(docname, file_content):
 
 
 @frappe.whitelist()
-def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
+def submit_ereceipt(docname: str, pos_profile: str | None, doctype: str, raise_throw: bool = True) -> None:
     """Submit the POS E-Receipt to the API."""
     check_ereceipt_permission(doctype, docname, "submit")
     # sending again could wipe the accepted result, or replace a Sales Invoice's e-invoice UUID
@@ -446,6 +460,14 @@ def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
     if status in ("Submitted", "Valid"):
         if raise_throw:
             frappe.throw(_("{0} {1} is already at ETA with status {2}").format(_(doctype), docname, status))
+        return
+    if frappe.db.get_value(doctype, docname, "docstatus") != 1:
+        # a draft can still change and a cancelled invoice is not a sale, but ETA keeps the receipt
+        if raise_throw:
+            frappe.throw(
+                _("{0} {1} is not submitted, so its e-receipt cannot be sent to ETA.").format(_(doctype), docname),
+                title=_("Invoice Not Submitted"),
+            )
         return
     try:
         ereceipt = build_erceipt_json(docname, doctype)
@@ -458,12 +480,10 @@ def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
     except Exception as e:
         frappe.log_error(title="Submit E-Receipt", message=e, reference_doctype="POS Invoice", reference_name=docname)
         if raise_throw:
-            frappe.throw(
-                    _(e),
-                    title=_("Submitting e-Receipt Failed"),)
+            throw_ereceipt_error(e, _("Submitting e-Receipt Failed"))
         
 @frappe.whitelist()      
-def fetch_ereceipt_status(docname, raise_throw=True):
+def fetch_ereceipt_status(docname: str, raise_throw: bool = True):
     frappe.has_permission("POS Invoice", "read", doc=docname, throw=True)
     try:
         pos_profile = frappe.db.get_value("POS Invoice", docname, "pos_profile")
@@ -475,9 +495,7 @@ def fetch_ereceipt_status(docname, raise_throw=True):
     except Exception as e:
         frappe.log_error(title="Fetch e-Receipt Status", message=e, reference_doctype="POS Invoice", reference_name=docname)
         if raise_throw:
-            frappe.throw(
-                    _(e),
-                    title=_("Fetch e-Receipt Failed"),)
+            throw_ereceipt_error(e, _("Fetch e-Receipt Failed"))
 
 
 def _pos_total_qty():
@@ -689,8 +707,11 @@ def _eta_round(_value: float, decimal: int = 2) -> float:
 
 def _get_unit_price(_item: dict) -> float:
     """Get the unit price of an item."""
-    unit_price = _item.get("net_rate") * (_item.get("_exchange_rate") or 1)
-    return _eta_round(unit_price)
+    if not _item.get("qty"):
+        return _eta_round(_item.get("net_rate"))
+    # net_rate is rounded, so with many units it no longer gives the amount of the line
+    unit_price = _item.get("net_amount") / _item.get("qty") * (_item.get("_exchange_rate") or 1)
+    return _eta_round(unit_price, 5)
 
 
 def _get_item_metrics(_item: dict) -> Dict:
@@ -698,7 +719,9 @@ def _get_item_metrics(_item: dict) -> Dict:
     exchange_rate = _item.get("_exchange_rate") or 1
 
     net_sale = _item.get("net_amount")
-    total_sale = net_sale + _item.get("discount_amount")
+    # net_sale already has the discount of the line in it, as unit_price does. ETA checks that
+    # totalSale is quantity x unitPrice, and that netSale is totalSale less the discounts we send (none).
+    total_sale = net_sale
 
     taxable_items = _get_taxable_items(_item)
     # ETA checks that the total is the net amount plus the taxes of the line
