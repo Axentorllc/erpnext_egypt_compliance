@@ -5,7 +5,7 @@ from frappe.tests.utils import FrappeTestCase as BASE
 from frappe.translate import get_translations_from_csv
 
 from erpnext_egypt_compliance.erpnext_eta import utils
-from erpnext_egypt_compliance.erpnext_eta.ereceipt_schema import submit_ereceipt
+from erpnext_egypt_compliance.erpnext_eta.ereceipt_schema import SingleTaxableItems, submit_ereceipt
 from erpnext_egypt_compliance.erpnext_eta.ereceipt_submitter import EReceiptSubmitter
 from erpnext_egypt_compliance.erpnext_eta.eta_patches import submit_bulk_ereceipts
 
@@ -165,3 +165,6 @@ class TestEReceiptResponse(BASE):
         polled = utils.get_invoices_awaiting_eta("any company")
         self.assertIn(einvoice, polled)
         self.assertNotIn(receipt, polled)
+
+    def test_receipt_tax_rate_can_have_decimals(self):
+        self.assertEqual(SingleTaxableItems(taxType="T1", subType="V001", amount=1.25, rate=12.5).rate, 12.5)

@@ -8,7 +8,7 @@ from uuid import uuid4
 import frappe
 import frappe.utils
 import pytz
-from pydantic import BaseModel, Field, conint, validator
+from pydantic import BaseModel, Field, validator
 
 from erpnext_egypt_compliance.erpnext_eta.utils import (
     eta_datetime_issued_format,
@@ -84,7 +84,7 @@ class SingleTaxableItems(BaseModel):
     taxType: str = Field(..., description="Tax type.")
     amount: float = Field(default=0.0)
     subType: str = Field(default="", description="Sub type.")
-    rate: int = conint(ge=0, le=100)
+    rate: float = Field(..., ge=0, le=100)
 
     @validator("taxType")
     def validate_tax_types(cls, value, values):
@@ -629,12 +629,9 @@ def _get_item_metrics(_item: dict) -> Dict:
     # totalSale is quantity x unitPrice, and that netSale is totalSale less the discounts we send (none).
     total_sale = net_sale
 
-    # TODO: Hardcoded
-    tax_rate = (_item.get("tax_rate") or 14) / 100
-    item_tax_amount = net_sale * tax_rate
-    item_total = _eta_round(net_sale + item_tax_amount)
-
     taxable_items = _get_taxable_items(_item)
+    # ETA checks that the total is the net amount plus the taxes of the line
+    item_total = _calculate_item_total(_item, net_sale, taxable_items)
 
     item_unit_type = frappe.get_value("UOM", _item.get("uom"), "eta_uom") or frappe.get_value(
         "ETA Settings", "ETA Settings", "eta_uom"
