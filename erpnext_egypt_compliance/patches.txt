@@ -2,3 +2,4 @@
 
 [post_model_sync]
 erpnext_egypt_compliance.patches.set_default_eta_uom
+erpnext_egypt_compliance.patches.set_company_on_eta_logs

@@ -9,8 +9,8 @@
  "filters": [],
  "idx": 0,
  "is_standard": "Yes",
- "letter_head": "HCH Supply Co",
- "modified": "2022-11-02 14:51:04.078382",
+ "letter_head": null,
+ "modified": "2026-12-22 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ERPNext ETA",
  "name": "ETA Sales Invoices Status",
@@ -19,5 +19,9 @@
  "ref_doctype": "Sales Invoice",
  "report_name": "ETA Sales Invoices Status",
  "report_type": "Script Report",
- "roles": []
+ "roles": [
+  {
+   "role": "System Manager"
+  }
+ ]
 }

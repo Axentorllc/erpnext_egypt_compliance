@@ -2,7 +2,6 @@ from datetime import datetime, timedelta
 import pytz
 
 import frappe
-import requests
 import json
 
 
@@ -63,26 +62,26 @@ def get_item_tax_rate(invoice_data, item_row, tax_row, item_code=None, tax=None)
 
 # --- eta_helper.py ---
 def get_company_eta_connector(company, throw_if_no_connector=True):
-	connector = frappe.get_list(
-		"ETA Connector",
-		filters={"company": company, "is_default": 1},
-		fields=["name"],
-		limit=1,
-	)
+	# get_all: finding the company's connector is an internal step, so it must not depend on the
+	# user's rights on ETA Connector. Callers check the user's rights on the invoice.
+	connector = frappe.get_all("ETA Connector", filters={"company": company, "is_default": 1}, pluck="name", limit=1)
 	if connector:
-		return frappe.get_doc("ETA Connector", connector[0].name)
-	elif throw_if_no_connector:
+		return frappe.get_doc("ETA Connector", connector[0])
+	if throw_if_no_connector:
 		frappe.throw("No Default Connector Set.")
-	connectors = frappe.get_list("ETA Connector", filters={"company": company, "is_default": 1})
-	if connectors:
-		connector = frappe.get_doc("ETA Connector", connectors[0]["name"])
-		return connector
-	elif throw_if_no_connector:
-		frappe.throw("No Default Connecter Set.")
 
 
 def autofetch_eta_status(company):
-	connector = get_company_eta_connector(company)
+	connector = get_company_eta_connector(company, throw_if_no_connector=False)
+	if not connector:
+		return
+	for docname in get_invoices_awaiting_eta(company):
+		update_eta_docstatus(connector,docname)
+	# Background job — explicit commit so status updates are visible immediately after the run.
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
+
+
+def get_invoices_awaiting_eta(company):
 	# e-receipts also fill eta_status/eta_uuid, but /documents/{uuid} only knows e-invoices.
 	# A receipt's ETA Log has a POS profile; an e-invoice's has none.
 	log, row, invoice = frappe.qb.DocType("ETA Log"), frappe.qb.DocType("ETA Log Documents"), frappe.qb.DocType("Sales Invoice")
@@ -93,16 +92,13 @@ def autofetch_eta_status(company):
 		.select(row.reference_document)
 		.where((row.reference_doctype == "Sales Invoice") & row.reference_document.isnotnull() & (log.pos_profile != ""))
 	)
-	docs = (
+	return (
 		frappe.qb.from_(invoice)
 		.select(invoice.name)
-		.where((invoice.eta_status == "Submitted") & invoice.name.notin(receipts))
+		.where((invoice.company == company) & (invoice.eta_status == "Submitted") & invoice.name.notin(receipts))
 		.run(pluck=True)
 	)
-	for docname in docs:
-		update_eta_docstatus(connector,docname)
-	# Background job — explicit commit so status updates are visible immediately after the run.
-	frappe.db.commit()  # nosemgrep: frappe-manual-commit
+
 
 def update_eta_docstatus(connector, docname):
         headers = connector.get_headers()
@@ -123,8 +119,8 @@ def autofetch_eta_status_process():
 	for company in companies:
 		try:
 			autofetch_eta_status(company)
-		except:
-			print("An exception occurred")  # TODO handle error properly.
+		except Exception:
+			frappe.log_error(title=f"ETA status fetch failed for {company}"[:140], message=frappe.get_traceback())
 
 
 def create_eta_log(
@@ -172,7 +168,7 @@ def parse_error_details(error_object):
 		target = detail.get("target", "N/A")
 		property_path = detail.get("propertyPath", "N/A")
 		
-		error_msg += f"\nDetail:\n"
+		error_msg += "\nDetail:\n"
 		error_msg += f"  Code: {code}\n"
 		error_msg += f"  Message: {message}\n"
 		error_msg += f"  Target: {target}\n"
@@ -189,7 +185,7 @@ def check_unsigned_invoices_and_notify():
 	companies = frappe.get_all("Company", pluck="name")
 	for company in companies:
 		try:
-			connector = get_company_eta_connector(company)
+			connector = get_company_eta_connector(company, throw_if_no_connector=False)
 			
 			if not connector:
 				continue
@@ -257,7 +253,7 @@ def check_not_submitted_invoices_and_notify():
 	companies = frappe.get_all("Company", pluck="name")
 	for company in companies:
 		try:
-			connector = get_company_eta_connector(company)
+			connector = get_company_eta_connector(company, throw_if_no_connector=False)
 			
 			if not connector:
 				continue
@@ -331,7 +327,7 @@ def send_not_submitted_invoice_notification(invoices, company=None, notification
 		eta_managers=get_eta_mangers()
 		
 		if not eta_managers:
-			frappe.log_error(f"No email found for ETA Managers")
+			frappe.log_error("No email found for ETA Managers")
 			return
 		
 		# Prepare email content
@@ -406,7 +402,7 @@ def send_unsigned_invoice_notification(invoices):
 			return
 		
 		# Prepare email content
-		subject = f"Urgent: Invoices requires ETA signature"
+		subject = "Urgent: Invoices requires ETA signature"
 		
 		# Build the invoice table
 		invoice_rows = ""

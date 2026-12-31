@@ -3,7 +3,8 @@ import frappe
 from erpnext_egypt_compliance.erpnext_eta.ereceipt_schema import submit_ereceipt
 
 def submit_bulk_ereceipts(doctype: str, filters: dict):
-	args = frappe._dict(filters)
+	# a draft or a cancelled invoice is never sent, so do not list it as processed
+	args = frappe._dict(filters, docstatus=1)
 	douments = frappe.db.get_all(
 		doctype,
 		filters=args,
