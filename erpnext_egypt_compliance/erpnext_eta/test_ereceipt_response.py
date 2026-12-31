@@ -4,7 +4,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase as BASE
 
 from erpnext_egypt_compliance.erpnext_eta import utils
-from erpnext_egypt_compliance.erpnext_eta.ereceipt_schema import submit_ereceipt
+from erpnext_egypt_compliance.erpnext_eta.ereceipt_schema import SingleTaxableItems, submit_ereceipt
 from erpnext_egypt_compliance.erpnext_eta.ereceipt_submitter import EReceiptSubmitter
 
 CASHIER = "eta-cashier@example.com"  # no System Manager, so no rights on ETA Log
@@ -141,3 +141,6 @@ class TestEReceiptResponse(BASE):
         polled = {call.args[1] for call in fetch.call_args_list}
         self.assertIn(einvoice, polled)
         self.assertNotIn(receipt, polled)
+
+    def test_receipt_tax_rate_can_have_decimals(self):
+        self.assertEqual(SingleTaxableItems(taxType="T1", subType="V001", amount=1.25, rate=12.5).rate, 12.5)
