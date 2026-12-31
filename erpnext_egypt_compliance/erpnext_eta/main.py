@@ -63,7 +63,6 @@ def get_invoices_to_submit(company, limit):
         ],
         pluck="name",
         limit=limit,
-        order_by="creation",  # v16 default list sort flipped modified->creation; submit oldest-first explicitly
     )
 
 
