@@ -8,8 +8,9 @@ from uuid import uuid4
 import frappe
 import frappe.utils
 import pytz
-from pydantic import BaseModel, Field, conint, validator
+from pydantic import BaseModel, Field, model_serializer, validator
 
+from erpnext_egypt_compliance.erpnext_eta.invoice_lock import LIVE_AT_ETA, STATUS_FIELD, UUID_FIELD
 from erpnext_egypt_compliance.erpnext_eta.utils import (
     eta_datetime_issued_format,
     get_company_eta_connector,
@@ -84,7 +85,7 @@ class SingleTaxableItems(BaseModel):
     taxType: str = Field(..., description="Tax type.")
     amount: float = Field(default=0.0)
     subType: str = Field(default="", description="Sub type.")
-    rate: int = conint(ge=0, le=100)
+    rate: float = Field(..., ge=0, le=100)
 
     @validator("taxType")
     def validate_tax_types(cls, value, values):
@@ -241,7 +242,7 @@ class ReceiptSeller(BaseModel):
 
 
 class ReceiptDocumentType(BaseModel):
-    receiptType: str = Field(default="s", description="Receipt Type Codes. s: Sale Receipt")
+    receiptType: str = Field(default="s", description="Receipt Type Codes. s: Sale Receipt, r: Return Receipt")
     typeVersion: str = Field(default="1.2", description="SDK Version")
 
 
@@ -249,7 +250,8 @@ class ReceiptHeader(BaseModel):
     dateTimeIssued: datetime = Field(..., description="Date and time of the receipt issue")
     receiptNumber: str = Field(..., description="Receipt Number. Unique per branch within the same submission")
     uuid: str = Field(default_factory="", description="Unique ID for the receipt")
-    previousUUID: str = Field(default="", description="When receipt type is return")
+    previousUUID: str = Field(default="", description="UUID of the previous receipt from the same POS")
+    referenceUUID: Optional[str] = Field(default=None, description="UUID of the sale receipt. Only for a return")
     referenceOldUUID: str = Field(
         default="",
         description="validation failure and requirement to change something.",
@@ -263,6 +265,14 @@ class ReceiptHeader(BaseModel):
     orderdeliveryMode: str = Field(default="FC", description="Order Delivery Mode Codes.")
     grossWeight: float = Field(default=0.0, description="Total weight of the goods delivered. Unit: KG")
     netWeight: float = Field(default=0.0, description="Net weight of the goods delivered. . Unit: KG")
+
+    @model_serializer(mode="wrap")
+    def leave_reference_out_of_a_sale(self, handler):
+        """ETA allows referenceUUID only in a return receipt."""
+        header = handler(self)
+        if not self.referenceUUID:
+            header.pop("referenceUUID", None)
+        return header
 
     @validator("dateTimeIssued", pre=True, always=True)
     def eta_datetime_format(cls, value):
@@ -343,7 +353,9 @@ def build_erceipt_json(docname: str, doctype: str):
     set_global_raw_data(docname, doctype)
 
     header: ReceiptHeader = get_pos_ereceipt_header()
-    document_type: ReceiptDocumentType = ReceiptDocumentType()
+    document_type: ReceiptDocumentType = ReceiptDocumentType(
+        receiptType="r" if POS_INVOICE_RAW_DATA.get("is_return") else "s"
+    )
     seller: ReceiptSeller = get_pos_receipt_seller()
     buyer: ReceiptBuyer = get_pos_receipt_buyer()
     item_data: List[SingleItemData] = get_pos_receipt_item_data()
@@ -405,6 +417,20 @@ def check_ereceipt_permission(doctype, docname, ptype):
     frappe.has_permission(doctype, ptype, doc=docname, throw=True)
 
 
+def throw_ereceipt_error(e: Exception, title: str) -> None:
+    """Show the user once, and in clear words, why a receipt failed."""
+    # imported here: on v15 pre_validation imports einvoice_schema, which imports this file
+    from erpnext_egypt_compliance.erpnext_eta.pre_validation import get_error_text
+
+    if isinstance(e, frappe.DoesNotExistError):
+        # raised again, this is a 404, and the browser adds its own "Not found" message to it
+        frappe.clear_last_message()
+    elif isinstance(e, frappe.ValidationError):
+        raise e  # frappe.throw already has the message for the user
+    # text, not the exception itself: that cannot be sent to the browser
+    frappe.throw(get_error_text(e), title=title)
+
+
 @frappe.whitelist()
 def download_ereceipt_json(docname, doctype):
     check_ereceipt_permission(doctype, docname, "read")
@@ -426,7 +452,7 @@ def download_eta_ereceipt_json(docname, file_content):
 
 
 @frappe.whitelist()
-def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
+def submit_ereceipt(docname: str, pos_profile: str | None, doctype: str, raise_throw: bool = True) -> None:
     """Submit the POS E-Receipt to the API."""
     check_ereceipt_permission(doctype, docname, "submit")
     # sending again could wipe the accepted result, or replace a Sales Invoice's e-invoice UUID
@@ -434,6 +460,14 @@ def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
     if status in ("Submitted", "Valid"):
         if raise_throw:
             frappe.throw(_("{0} {1} is already at ETA with status {2}").format(_(doctype), docname, status))
+        return
+    if frappe.db.get_value(doctype, docname, "docstatus") != 1:
+        # a draft can still change and a cancelled invoice is not a sale, but ETA keeps the receipt
+        if raise_throw:
+            frappe.throw(
+                _("{0} {1} is not submitted, so its e-receipt cannot be sent to ETA.").format(_(doctype), docname),
+                title=_("Invoice Not Submitted"),
+            )
         return
     try:
         ereceipt = build_erceipt_json(docname, doctype)
@@ -446,12 +480,10 @@ def submit_ereceipt(docname, pos_profile, doctype, raise_throw=True) -> None:
     except Exception as e:
         frappe.log_error(title="Submit E-Receipt", message=e, reference_doctype="POS Invoice", reference_name=docname)
         if raise_throw:
-            frappe.throw(
-                    _(e),
-                    title=_("Submitting e-Receipt Failed"),)
+            throw_ereceipt_error(e, _("Submitting e-Receipt Failed"))
         
 @frappe.whitelist()      
-def fetch_ereceipt_status(docname, raise_throw=True):
+def fetch_ereceipt_status(docname: str, raise_throw: bool = True):
     frappe.has_permission("POS Invoice", "read", doc=docname, throw=True)
     try:
         pos_profile = frappe.db.get_value("POS Invoice", docname, "pos_profile")
@@ -463,9 +495,7 @@ def fetch_ereceipt_status(docname, raise_throw=True):
     except Exception as e:
         frappe.log_error(title="Fetch e-Receipt Status", message=e, reference_doctype="POS Invoice", reference_name=docname)
         if raise_throw:
-            frappe.throw(
-                    _(e),
-                    title=_("Fetch e-Receipt Failed"),)
+            throw_ereceipt_error(e, _("Fetch e-Receipt Failed"))
 
 
 def _pos_total_qty():
@@ -481,12 +511,93 @@ def set_global_raw_data(docname: str, doctype: str) -> None:
     global POS_INVOICE_RAW_DATA
     global COMPANY_DATA
 
+    # Change the amounts first: another request can use the global as soon as it is set
+    invoice = frappe.get_doc(doctype, docname).as_dict()
+    if invoice.get("is_return"):
+        _make_return_amounts_positive(invoice)
+
     # Set the global POS data
-    POS_INVOICE_RAW_DATA = frappe.get_doc(doctype, docname).as_dict()
+    POS_INVOICE_RAW_DATA = invoice
     _pos_total_qty()
 
     # Set the global company data
     COMPANY_DATA = frappe.get_doc("Company", POS_INVOICE_RAW_DATA.get("company")).as_dict()
+
+
+def _make_return_amounts_positive(invoice: dict) -> None:
+    """ERPNext saves a return with negative amounts, ETA wants them above zero."""
+    # 0 - x and not -x: a zero tax must not be sent as -0.0
+    invoice["grand_total"] = 0 - invoice["grand_total"]
+    for item in invoice["items"]:
+        item["qty"] = 0 - item["qty"]
+        item["net_amount"] = 0 - item["net_amount"]
+    for tax_detail in invoice.get("item_wise_tax_details") or []:
+        tax_detail["amount"] = 0 - tax_detail["amount"]
+
+
+def get_sale_receipt_uuid(doctype: str, sale: Optional[str]) -> Optional[str]:
+    """Get the UUID of a sale receipt, only if ETA has the receipt."""
+    if not sale:
+        return None
+    # a rejected receipt has a UUID too, so the status decides
+    fields = [STATUS_FIELD[doctype], UUID_FIELD[doctype]]
+    status, uuid = frappe.db.get_value(doctype, sale, fields) or (None, None)
+    if status not in LIVE_AT_ETA:
+        return None
+    # an e-invoice saves its UUID in the same field, but only for a Sales Invoice
+    return uuid if doctype == "POS Invoice" or _was_sent_as_receipt(sale, uuid) else None
+
+
+def _was_sent_as_receipt(sales_invoice: str, uuid: str) -> bool:
+    """The ETA Log of a receipt has a POS Profile, the log of an e-invoice has none."""
+    row = {"reference_doctype": "Sales Invoice", "reference_document": sales_invoice, "uuid": uuid}
+    logs = frappe.get_all("ETA Log Documents", filters=row, pluck="parent")
+    return bool(logs and frappe.db.exists("ETA Log", {"name": ["in", logs], "pos_profile": ["is", "set"]}))
+
+
+def _get_reference_uuid() -> Optional[str]:
+    """Get the UUID of the sale receipt that this return is against. A sale has none."""
+    if not POS_INVOICE_RAW_DATA.get("is_return"):
+        return None
+
+    docname = POS_INVOICE_RAW_DATA.get("name")
+    if POS_INVOICE_RAW_DATA.get("is_consolidated"):
+        # its POS Invoices are sent one by one, so ETA would get the same return twice
+        frappe.throw(
+            _("{0} was made by POS Closing. Send the e-receipt of each return POS Invoice instead.").format(docname),
+            title=_("Consolidated Credit Note"),
+        )
+
+    sale = POS_INVOICE_RAW_DATA.get("return_against")
+    if not sale:
+        frappe.throw(
+            _(
+                "{0} is not linked to a sale, and ETA needs the original receipt to accept a return. "
+                "Cancel this return and create it again from the original sale."
+            ).format(docname),
+            title=_("Original Receipt Missing"),
+        )
+
+    doctype = POS_INVOICE_RAW_DATA.get("doctype")
+    return get_sale_receipt_uuid(doctype, sale) or _throw_no_sale_receipt(doctype, sale)
+
+
+def _throw_no_sale_receipt(doctype: str, sale: str) -> None:
+    """Tell the user what to do when ETA has no receipt of the sale."""
+    if frappe.db.get_value(doctype, sale, STATUS_FIELD[doctype]) in LIVE_AT_ETA:
+        frappe.throw(
+            _("{0} was sent to ETA as an e-invoice, not as an e-receipt. Send its return as an e-invoice too.").format(
+                sale
+            ),
+            title=_("Original Sale Is an E-Invoice"),
+        )
+    frappe.throw(
+        _(
+            "Send the e-receipt of {0} to ETA first, then send its return. ETA accepts a receipt only within "
+            "24 hours of the sale. For an older sale, make a late submission request at ETA first."
+        ).format(sale),
+        title=_("Original Receipt Not at ETA"),
+    )
 
 
 def get_pos_ereceipt_header() -> ReceiptHeader:
@@ -495,6 +606,7 @@ def get_pos_ereceipt_header() -> ReceiptHeader:
         dateTimeIssued=POS_INVOICE_RAW_DATA.get("posting_date"),
         receiptNumber=POS_INVOICE_RAW_DATA.get("name"),
         currency=POS_INVOICE_RAW_DATA.get("currency"),
+        referenceUUID=_get_reference_uuid(),
         uuid=""
     )
     return header
@@ -595,8 +707,11 @@ def _eta_round(_value: float, decimal: int = 2) -> float:
 
 def _get_unit_price(_item: dict) -> float:
     """Get the unit price of an item."""
-    unit_price = _item.get("net_rate") * (_item.get("_exchange_rate") or 1)
-    return _eta_round(unit_price)
+    if not _item.get("qty"):
+        return _eta_round(_item.get("net_rate"))
+    # net_rate is rounded, so with many units it no longer gives the amount of the line
+    unit_price = _item.get("net_amount") / _item.get("qty") * (_item.get("_exchange_rate") or 1)
+    return _eta_round(unit_price, 5)
 
 
 def _get_item_metrics(_item: dict) -> Dict:
@@ -604,14 +719,13 @@ def _get_item_metrics(_item: dict) -> Dict:
     exchange_rate = _item.get("_exchange_rate") or 1
 
     net_sale = _item.get("net_amount")
-    total_sale = net_sale + _item.get("discount_amount")
-
-    # TODO: Hardcoded
-    tax_rate = (_item.get("tax_rate") or 14) / 100
-    item_tax_amount = net_sale * tax_rate
-    item_total = _eta_round(net_sale + item_tax_amount)
+    # net_sale already has the discount of the line in it, as unit_price does. ETA checks that
+    # totalSale is quantity x unitPrice, and that netSale is totalSale less the discounts we send (none).
+    total_sale = net_sale
 
     taxable_items = _get_taxable_items(_item)
+    # ETA checks that the total is the net amount plus the taxes of the line
+    item_total = _calculate_item_total(_item, net_sale, taxable_items)
 
     item_unit_type = frappe.get_value("UOM", _item.get("uom"), "eta_uom") or frappe.get_value(
         "ETA Settings", "ETA Settings", "eta_uom"

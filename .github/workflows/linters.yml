@@ -5,7 +5,8 @@ on:
     types: [opened, edited, synchronize, reopened]
 
 concurrency:
-  group: linters-${{ github.event.number }}
+  # Editing the title or description starts its own run, so it cannot cancel the run of a push.
+  group: linters-${{ github.event.number }}-${{ github.event.action == 'edited' }}
   cancel-in-progress: true
 
 permissions:

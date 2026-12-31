@@ -1,0 +1,15 @@
+"The e-receipt for {0} is {1} at ETA, so it cannot be cancelled here. Create a return against it instead.",الإيصال الإلكتروني الخاص بـ {0} حالته {1} لدى مصلحة الضرائب، لذلك لا يمكن إلغاؤه من هنا. أنشئ مرتجعًا مقابله بدلاً من ذلك.
+"The return receipt for {0} is {1} at ETA, so it cannot be cancelled here. A return cannot be returned, so ask your accountant how to correct it.",إيصال المرتجع الخاص بـ {0} حالته {1} لدى مصلحة الضرائب، لذلك لا يمكن إلغاؤه من هنا. لا يمكن عمل مرتجع للمرتجع، فاسأل المحاسب عن طريقة تصحيحه.
+{0} was made by POS Closing. Send the e-receipt of each return POS Invoice instead.,{0} نتجت عن إغلاق نقطة البيع. أرسل الإيصال الإلكتروني لكل فاتورة مرتجع من فواتير نقاط البيع بدلاً منها.
+Consolidated Credit Note,إشعار دائن مجمع
+"{0} is not linked to a sale, and ETA needs the original receipt to accept a return. Cancel this return and create it again from the original sale.",{0} غير مرتبط بفاتورة بيع، ومصلحة الضرائب تحتاج إلى الإيصال الأصلي لقبول المرتجع. ألغِ هذا المرتجع وأنشئه من جديد من فاتورة البيع الأصلية.
+Original Receipt Missing,الإيصال الأصلي غير موجود
+"{0} was sent to ETA as an e-invoice, not as an e-receipt. Send its return as an e-invoice too.",تم إرسال {0} إلى مصلحة الضرائب كفاتورة إلكترونية وليس كإيصال إلكتروني. أرسل المرتجع كفاتورة إلكترونية أيضًا.
+Original Sale Is an E-Invoice,البيع الأصلي فاتورة إلكترونية
+"Send the e-receipt of {0} to ETA first, then send its return. ETA accepts a receipt only within 24 hours of the sale. For an older sale, make a late submission request at ETA first.",أرسل الإيصال الإلكتروني الخاص بـ {0} إلى مصلحة الضرائب أولاً، ثم أرسل المرتجع. تقبل المصلحة الإيصال خلال 24 ساعة فقط من البيع. إذا كان البيع أقدم من ذلك، فقدّم طلب إرسال متأخر لدى المصلحة أولاً.
+Original Receipt Not at ETA,الإيصال الأصلي ليس لدى مصلحة الضرائب
+"{0} is {1} at ETA, so it cannot be cancelled only in ERPNext.<br><br>1. Use ETA > Fetch ETA Status to get the latest status.<br>2. If it is still live, use ETA > Cancel ETA Invoice, then cancel it here.<br>3. If ETA no longer accepts the cancellation, keep it and issue a credit note.",حالة الفاتورة {0} لدى مصلحة الضرائب هي {1}، لذلك لا يمكن إلغاؤها في ERPNext فقط.<br><br>1. استخدم ETA > Fetch ETA Status لتحديث الحالة.<br>2. إذا كانت لا تزال سارية، استخدم ETA > Cancel ETA Invoice ثم ألغِها هنا.<br>3. إذا لم تعد المصلحة تقبل الإلغاء، فأبقِ الفاتورة وأصدر إشعارًا دائنًا.
+Live at ETA,سارية لدى مصلحة الضرائب
+{0} is already {1} at ETA,الفاتورة {0} مسجلة بالفعل لدى مصلحة الضرائب بحالة {1}
+"{0} {1} is not submitted, so its e-receipt cannot be sent to ETA.","{0} {1} غير مسجلة، لذلك لا يمكن إرسال إيصالها الإلكتروني إلى مصلحة الضرائب."
+Invoice Not Submitted,الفاتورة غير مسجلة
