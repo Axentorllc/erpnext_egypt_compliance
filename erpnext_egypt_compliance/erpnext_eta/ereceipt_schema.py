@@ -8,7 +8,7 @@ from uuid import uuid4
 import frappe
 import frappe.utils
 import pytz
-from pydantic import BaseModel, Field, conint, validator
+from pydantic import BaseModel, Field, validator
 
 from erpnext_egypt_compliance.erpnext_eta.utils import (
     eta_datetime_issued_format,
@@ -84,7 +84,7 @@ class SingleTaxableItems(BaseModel):
     taxType: str = Field(..., description="Tax type.")
     amount: float = Field(default=0.0)
     subType: str = Field(default="", description="Sub type.")
-    rate: int = conint(ge=0, le=100)
+    rate: float = Field(..., ge=0, le=100)
 
     @validator("taxType")
     def validate_tax_types(cls, value, values):
